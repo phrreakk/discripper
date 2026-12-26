@@ -31,6 +31,10 @@ _TINFO = re.compile(r'^TINFO:(\d+),(\d+),\d+,"(.*)"$')
 # "Title A is equal to title B and was skipped": makemkvcon leaves out playlist A
 # because it plays the same segments as B. Its last two fields are A and B.
 _EQUAL = re.compile(r'^MSG:3309,.*,"([^"]*)","([^"]*)"$')
+# makemkvcon ends a copy with MSG:5036 "Copy complete. N titles saved." when every
+# title saved, and with MSG:5037 "Copy complete. N titles saved, M failed." when
+# one didn't, such as when the disk fills up. Both say "Copy complete.".
+_ALL_SAVED = re.compile(r"^MSG:5036,", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -106,12 +110,12 @@ class Disc:
         """
         rip = folder / title.file_name
         log = folder / f"makemkvrip_t{title.number:02d}.log"
-        if rip.is_file() and _copy_complete(log):
+        if _copy_complete(log, rip):
             return rip
         folder.mkdir(parents=True, exist_ok=True)
         self._run(["-r", "--cache=2048", "--noscan", f"--minlength={MIN_LENGTH}",
                    "mkv", self._drive, str(title.number), str(folder)], log)
-        if not _copy_complete(log):
+        if not _copy_complete(log, rip):
             raise RipFailed(title, log)
         return rip
 
@@ -134,7 +138,8 @@ def _segment_set(segments: str) -> set[int]:
     return found
 
 
-def _copy_complete(log: Path) -> bool:
-    if not log.is_file():
+def _copy_complete(log: Path, rip: Path) -> bool:
+    """Whether log shows every title saved and the Rip is there."""
+    if not (log.is_file() and rip.is_file()):
         return False
-    return "Copy complete." in log.read_text(encoding="utf-8", errors="replace")
+    return bool(_ALL_SAVED.search(log.read_text(encoding="utf-8", errors="replace")))
