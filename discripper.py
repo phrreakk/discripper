@@ -500,7 +500,8 @@ def checkEncodeSpace(plan, rips, encoder, free=freeSpace):
     """Exit, saying how much space is needed and free, if plan.library's drive can't hold the Encodes.
 
     Each Encode's size is estimated from sample clips (see Encoder.estimate); the
-    Encodes need the total plus SPACE_MARGIN. Encodes already finished aren't
+    Encodes need the total plus SPACE_MARGIN. Prints each Format's estimated
+    total and the space left once they're written. Encodes already finished aren't
     counted. rips is the (PlannedTitle, Rip path) pairs runRip ripped.
     """
     todo = [(planned, rip, format) for planned, rip in rips for format in plan.formats
@@ -509,15 +510,22 @@ def checkEncodeSpace(plan, rips, encoder, free=freeSpace):
     if not todo:
         return
     print("Estimating Encode sizes from sample clips...Please wait...")
+    byFormat = {}
     try:
-        size = sum(encoder.estimate(rip, format, _seconds(planned.title.duration))
-                   for planned, rip, format in todo)
+        for planned, rip, format in todo:
+            byFormat[format] = (byFormat.get(format, 0)
+                                + encoder.estimate(rip, format, _seconds(planned.title.duration)))
     except EncodeFailed as err:
         print(f"A sample clip did not encode: {err.output}")
         print(f"Please review {err.log} for additional details.")
         sys.exit(1)
+    size = sum(byFormat.values())
     needed = int(size * (1 + SPACE_MARGIN))
     available = free(plan.library)
+    counts = {format: sum(1 for _, _, f in todo if f == format) for format in byFormat}
+    print(", ".join(f"{format} encode{'' if counts[format] == 1 else 's'}: {_gb(total)}"
+                    for format, total in byFormat.items())
+          + f", disk space free after encodes: {_gb(available - size)}")
     if available < needed:
         print(f"Not enough free space to encode into {plan.library}: the Encodes need about "
               f"{_gb(size)} plus {SPACE_MARGIN:.0%} ({_gb(needed)}), but only {_gb(available)} "
