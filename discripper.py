@@ -49,7 +49,7 @@ def getRequirements():
     for names, folders, download in TOOLS:
         path = find_tool(names, folders)
         if path is None:
-            print(f"{names[-1]} was not found on PATH"
+            print(f"{' or '.join(names)} was not found on PATH"
                   + "".join(f" or in {folder}" for folder in folders) + ".")
             print(f"Get it from {download} and add its folder to PATH.")
             sys.exit(1)

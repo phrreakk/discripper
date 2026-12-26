@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from library_layout import episode_code, folder_for, path_for  # noqa: E402
+from library_layout import episode_code, folder_for, media_root, path_for  # noqa: E402
 from media_lookup import Media  # noqa: E402
 
 MOVIE = Media(kind="movie", tmdb_id=10191, name="How to Train Your Dragon", year="2010")
@@ -85,6 +85,13 @@ class WindowsNameTest(unittest.TestCase):
         acdc = Media(kind="movie", tmdb_id=2, name="AC / DC", year="1991")
         self.assertEqual(str(folder_for(acdc)), "AC_DC (1991) [tmdbid-2]")
 
+
+    def test_the_media_root_drops_trailing_dots_which_windows_would_strip(self):
+        what_if = Media(kind="tv", tmdb_id=91363, name="What If...?", year="2021")
+        self.assertEqual(str(media_root(what_if)), "What_If")
+
+    def test_the_media_root_is_the_name(self):
+        self.assertEqual(str(media_root(SHOW)), "Breaking_Bad")
 
 class FormatTest(unittest.TestCase):
     def test_all_is_not_a_single_format(self):

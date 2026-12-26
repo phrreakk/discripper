@@ -39,13 +39,17 @@ def path_for(media: Media, format: Format, season: int | None = None,
 
 
 def media_root(media: Media) -> PurePosixPath:
-    """The folder, under the run's FOLDER, that holds a Media's Rips and its Library layout."""
-    return PurePosixPath(_name(media))
+    """The folder, under the run's FOLDER, that holds a Media's Rips and its Library layout.
+
+    It's the bare Name, without trailing dots: Windows would strip them, so
+    "What If...?" would get a different folder there than on Linux.
+    """
+    return PurePosixPath(_name(media).rstrip("."))
 
 
 def known_paths_for(media: Media, format: Format, season: int | None = None,
                     episode: int | None = None) -> list[PurePosixPath]:
-    """Every path, relative to the run's FOLDER, an existing encode may be at.
+    """Every path, relative to the run's FOLDER, an existing Encode may be at.
 
     First media_root and path_for's path, then the one discripper used before
     Names dropped the characters Windows forbids: "Wicked: For Good" was
@@ -98,12 +102,16 @@ _WINDOWS_FORBIDDEN = str.maketrans("", "", ':?"<>|*\\/')
 
 
 def _name(media: Media) -> str:
-    return "_".join(media.name.translate(_WINDOWS_FORBIDDEN).split())
+    return _underscored(media.name.translate(_WINDOWS_FORBIDDEN))
 
 
 def _former_name(media: Media) -> str:
     """The Name as discripper wrote it before it dropped the characters Windows forbids."""
-    return "_".join(media.name.split())
+    return _underscored(media.name)
+
+
+def _underscored(name: str) -> str:
+    return "_".join(name.split())
 
 
 def _media_folder(media: Media, name: str) -> str:
