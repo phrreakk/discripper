@@ -156,6 +156,23 @@ class RipTest(unittest.TestCase):
 
         self.assertEqual(failed.exception.log, self.folder / "makemkvrip_t00.log")
 
+    def test_a_copy_that_completes_with_the_title_failed_raises(self):
+        # What makemkvcon printed when the disk filled up partway through a copy:
+        # it says "Copy complete." but saved nothing and left no Rip behind.
+        makemkv = FakeTool(lambda args: (
+            'MSG:5003,0,2,"Failed to save title 0 to file title_t00.mkv","Failed to save title %1 to file %2","0","title_t00.mkv"\n'
+            'MSG:5004,128,2,"0 titles saved, 1 failed","%1 titles saved, %2 failed","0","1"\n'
+            'MSG:5037,516,2,"Copy complete. 0 titles saved, 1 failed.","Copy complete. %1 titles saved, %2 failed.","0","1"\n'))
+
+        with self.assertRaises(RipFailed):
+            Disc(makemkv).rip(MAIN_FEATURE, self.folder)
+
+    def test_a_copy_reported_done_whose_rip_is_missing_raises(self):
+        makemkv = FakeTool(lambda args: 'MSG:5036,260,1,"Copy complete. 1 titles saved.","Copy complete. %1 titles saved.","1"\n')
+
+        with self.assertRaises(RipFailed):
+            Disc(makemkv).rip(MAIN_FEATURE, self.folder)
+
     def test_a_finished_rip_is_not_ripped_again(self):
         Disc(FakeTool(makemkv_that_copies)).rip(MAIN_FEATURE, self.folder)
         again = FakeTool(makemkv_that_copies)
