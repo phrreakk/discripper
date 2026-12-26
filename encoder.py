@@ -41,7 +41,7 @@ AUDIO_AND_SUBTITLES = [
 # and from the GPU, unless the video is decoded on the GPU and every filter can
 # run there. Both presets turn on Comb Detect and Decomb, which run only on the
 # CPU and do nothing for progressive Blu-ray and UHD sources.
-QSV_ON_THE_GPU = ["--no-comb-detect", "--no-decomb"]
+QSV_WITHOUT_CPU_FILTERS = ["--no-comb-detect", "--no-decomb"]
 QSV_DECODING = ["--enable-hw-decoding", "qsv"]
 
 
@@ -69,7 +69,7 @@ class Encoder:
 
         A QSV encode is first tried with the video decoded on the GPU. Some
         systems can't (HandBrake 1.11 on a Skylake GPU fails to set it up), so
-        if that encode doesn't finish it is tried again with software decoding,
+        an encode that fails that way is tried again with software decoding,
         and the failed try's log is kept with ``.qsv-decoding.log`` at the end.
         """
         if format not in PRESETS:
@@ -84,13 +84,13 @@ class Encoder:
                        "-i", str(rip), "-o", str(output)], log)
             return _encode_done(log)
 
-        if not self._video_encoder.startswith("qsv"):
-            done = handbrake([])
-        else:
-            done = handbrake([*QSV_ON_THE_GPU, *QSV_DECODING])
-            if not done:
+        if self._video_encoder.startswith("qsv"):
+            done = handbrake([*QSV_WITHOUT_CPU_FILTERS, *QSV_DECODING])
+            if not done and _qsv_decoding_not_set_up(log):
                 log.replace(output.with_suffix(".qsv-decoding.log"))
-                done = handbrake(QSV_ON_THE_GPU)
+                done = handbrake(QSV_WITHOUT_CPU_FILTERS)
+        else:
+            done = handbrake([])
         if not done:
             raise EncodeFailed(output, log)
         return output
@@ -100,3 +100,8 @@ def _encode_done(log: Path) -> bool:
     if not log.is_file():
         return False
     return "Encode done!" in log.read_text(encoding="utf-8", errors="replace")
+
+
+def _qsv_decoding_not_set_up(log: Path) -> bool:
+    """Whether HandBrakeCLI failed to set up hardware decoding, which it reports before encoding a frame."""
+    return "failed to create hwdevice" in log.read_text(encoding="utf-8", errors="replace")

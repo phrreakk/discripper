@@ -81,13 +81,13 @@ class EncodeTest(unittest.TestCase):
                       (folder / "Movie - 2160p.qsv-decoding.log").read_text(encoding="utf-8"))
         self.assertIn("Encode done!", (folder / "Movie - 2160p.log").read_text(encoding="utf-8"))
 
-    def test_qsv_that_fails_with_software_decoding_too_raises_with_its_log(self):
+    def test_qsv_that_fails_for_another_reason_is_not_encoded_again(self):
         handbrake = FakeTool(lambda args: "Encode failed (error 3).\n")
 
         with self.assertRaises(EncodeFailed) as failed:
             Encoder(handbrake, "qsv_h265_10bit").encode(self.rip, self.output, "1080p")
 
-        self.assertEqual(len(handbrake.calls), 2)
+        self.assertEqual(len(handbrake.calls), 1)
         self.assertEqual(failed.exception.log, self.folder / "Movie" / "Movie - 2160p.log")
 
     def test_nvenc_and_x265_keep_software_decoding_and_the_preset_filters(self):
