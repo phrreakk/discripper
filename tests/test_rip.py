@@ -327,6 +327,32 @@ class EncodeSpaceTest(unittest.TestCase):
 
         self.assertEqual(self.full_encodes(handbrake), [])
 
+    def test_each_formats_estimate_and_the_space_left_after_encoding_are_printed(self):
+        # 1 MiB a second for 6000 s: about 5.9 GB at each Format.
+        self.run_rip(FakeTool(handbrake_writing(2**20)), free=20 * GB, formats=("4k", "1080p"))
+
+        self.assertIn("4k encode: 5.9 GB, 1080p encode: 5.9 GB, disk space free after encodes: 8.3 GB\n",
+                      self.out.getvalue())
+
+    def test_a_format_with_several_encodes_prints_their_total(self):
+        episodes = [discripper.PlannedTitle(dataclasses.replace(title(n), duration="0:50:00"), 1, n + 1)
+                    for n in range(2)]
+
+        discripper.runRip(plan(SHOW, self.folder, episodes, 1, ["1080p"]),
+                          Disc(FakeTool(makemkv_that_copies)),
+                          Encoder(FakeTool(handbrake_writing(2**20)), "x265_10bit"),
+                          free=lambda folder: 20 * GB)
+
+        self.assertIn("1080p encodes: 5.9 GB, disk space free after encodes: 14.1 GB\n", self.out.getvalue())
+
+    def test_the_estimate_is_printed_before_too_little_space_exits(self):
+        with self.assertRaises(SystemExit):
+            self.run_rip(FakeTool(handbrake_writing(2**20)), free=6 * GB)
+
+        lines = self.out.getvalue().splitlines()
+        self.assertEqual(lines[-2], "4k encode: 5.9 GB, disk space free after encodes: 0.1 GB")
+        self.assertTrue(lines[-1].startswith("Not enough free space to encode"))
+
     def test_a_format_already_encoded_is_not_sampled(self):
         self.run_rip(FakeTool(handbrake_writing(2**20)), free=7 * GB)
         again = FakeTool(handbrake_writing(2**20))
