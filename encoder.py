@@ -44,6 +44,11 @@ AUDIO_AND_SUBTITLES = [
 QSV_WITHOUT_CPU_FILTERS = ["--no-comb-detect", "--no-decomb"]
 QSV_DECODING = ["--enable-hw-decoding", "qsv"]
 
+# estimate() encodes this many clips of the Rip, SAMPLE_SECONDS long each and
+# spread evenly through it, to see how many bytes a second the Format takes.
+SAMPLES = 5
+SAMPLE_SECONDS = 30
+
 
 class EncodeFailed(Exception):
     """HandBrakeCLI did not report a finished encode. Details are in ``log``."""
@@ -74,15 +79,47 @@ class Encoder:
         """
         if format not in PRESETS:
             raise ValueError(f"Unknown format: {format!r}")
-        log = output.with_suffix(".log")
-        if output.is_file() and _encode_done(log):
+        if self.is_encoded(output):
             return output
+        return self._handbrake(rip, output, format, [])
+
+    def is_encoded(self, output: Path) -> bool:
+        """Whether an earlier encode() to output finished, so encode() won't encode it again."""
+        return output.is_file() and _encode_done(output.with_suffix(".log"))
+
+    def estimate(self, rip: Path, format: Format, seconds: int) -> int:
+        """About how many bytes encoding the seconds-long rip at format will write.
+
+        Encodes SAMPLES short clips spread through the rip, exactly as encode()
+        would, and scales their size up to the whole length; the audio in the
+        clips is copied or converted as in the full encode, so it's counted too.
+        The clips and their logs go in a "samples" folder beside the rip; the
+        clips are deleted once measured. Raises EncodeFailed if a clip doesn't encode.
+        """
+        if format not in PRESETS:
+            raise ValueError(f"Unknown format: {format!r}")
+        length = max(1, min(SAMPLE_SECONDS, seconds // SAMPLES))
+        folder = rip.parent / "samples"
+        written = 0
+        for n in range(SAMPLES):
+            # The middle of each of SAMPLES equal stretches of the rip.
+            start = max(0, seconds * (2 * n + 1) // (2 * SAMPLES) - length // 2)
+            clip = folder / f"{rip.stem} - {format} - {n + 1}.mkv"
+            self._handbrake(rip, clip, format,
+                            ["--start-at", f"seconds:{start}", "--stop-at", f"seconds:{length}"])
+            written += clip.stat().st_size
+            clip.unlink()
+        return written * seconds // (SAMPLES * length)
+
+    def _handbrake(self, rip: Path, output: Path, format: Format, extra: list[str]) -> Path:
+        """Run HandBrakeCLI to encode rip at format to output, with extra options; see encode()."""
+        log = output.with_suffix(".log")
         output.parent.mkdir(parents=True, exist_ok=True)
 
         def handbrake(options: list[str]) -> bool:
-            self._run(["-Z", PRESETS[format], "-e", self._video_encoder, *options, *AUDIO_AND_SUBTITLES,
-                       "-i", str(rip), "-o", str(output)], log)
-            return _encode_done(log)
+            self._run(["-Z", PRESETS[format], "-e", self._video_encoder, *options, *extra,
+                       *AUDIO_AND_SUBTITLES, "-i", str(rip), "-o", str(output)], log)
+            return _encode_done(log) and output.is_file()
 
         if self._video_encoder.startswith("qsv"):
             done = handbrake([*QSV_WITHOUT_CPU_FILTERS, *QSV_DECODING])

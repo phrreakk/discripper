@@ -155,6 +155,8 @@ The table flags a Disc title whose length is more than 5 minutes off the Episode
 
 discripper rips every Disc title in the Rip plan first, then encodes the Rips in plan order. Once the last Rip is done it tells you that you can eject the disc, so the disc doesn't have to wait in the drive for HandBrake. If an Encode fails, the other Encodes still run. At the end discripper lists the log of each failed Encode and exits with an error. Its Rip is kept, but running again to retry the Encode needs that disc back in the drive. A failed Rip stops the run straight away.
 
+discripper checks free space twice, and stops if there isn't enough. Before ripping, the drive holding the rip folder needs room for every planned Rip plus 10%. makemkvcon lists each Rip's size. After ripping, discripper encodes five 30-second sample clips of each Rip at each Format and scales them up to the full length to estimate each Encode's size. The Library's drive then needs room for all the Encodes plus 10%. The clips are encoded exactly like the full Encode, audio included, so the estimate covers it. This takes a few minutes. The clips are deleted, and their logs are kept in a `samples` folder beside the Rips. Rips and Encodes that are already done don't count. If the Encodes don't fit, the Rips are kept, so you can free up space and run again.
+
 TITLE can be a partial title search or the full title.  Sometimes it is better to use less characters and let the search function work for you.
 
 YEAR is the release year of the media.  This is optional.

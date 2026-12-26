@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from encoder import EncodeFailed, Encoder  # noqa: E402
-from tests.fakes import FakeTool, handbrake_that_finishes  # noqa: E402
+from encoder import SAMPLE_SECONDS, SAMPLES, EncodeFailed, Encoder  # noqa: E402
+from tests.fakes import FakeTool, handbrake_that_finishes, handbrake_writing  # noqa: E402
 
 
 class EncodeTest(unittest.TestCase):
@@ -145,3 +145,50 @@ class EncodeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EstimateTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.rip = self.folder / "title_t00.mkv"
+
+    def test_clips_spread_through_the_rip_are_encoded_like_the_full_encode(self):
+        handbrake = FakeTool(handbrake_writing(1000))
+
+        Encoder(handbrake, "qsv_h265_10bit").estimate(self.rip, "4k", 6000)
+
+        self.assertEqual(len(handbrake.calls), SAMPLES)
+        starts = [args[args.index("--start-at") + 1] for args in handbrake.calls]
+        self.assertEqual(starts, ["seconds:585", "seconds:1785", "seconds:2985",
+                                  "seconds:4185", "seconds:5385"])
+        for args in handbrake.calls:
+            self.assertEqual(args[args.index("--stop-at") + 1], f"seconds:{SAMPLE_SECONDS}")
+            self.assertEqual(args[args.index("-Z") + 1], "H.265 MKV 2160p60 4K")
+            self.assertIn("--enable-hw-decoding", args)
+            self.assertIn("--audio-copy-mask", args)
+
+    def test_the_clips_bytes_a_second_scale_up_to_the_whole_length(self):
+        estimate = Encoder(FakeTool(handbrake_writing(1000)), "x265_10bit").estimate(self.rip, "1080p", 6000)
+
+        self.assertEqual(estimate, 6_000_000)
+
+    def test_the_clips_are_deleted_and_their_logs_kept_beside_the_rip(self):
+        Encoder(FakeTool(handbrake_writing(1000)), "x265_10bit").estimate(self.rip, "1080p", 6000)
+
+        samples = self.folder / "samples"
+        self.assertEqual(list(samples.glob("*.mkv")), [])
+        self.assertEqual(len(list(samples.glob("title_t00 - 1080p - *.log"))), SAMPLES)
+
+    def test_a_title_too_short_for_full_clips_gets_shorter_ones(self):
+        handbrake = FakeTool(handbrake_writing(1000))
+
+        estimate = Encoder(handbrake, "x265_10bit").estimate(self.rip, "1080p", 100)
+
+        self.assertEqual({args[args.index("--stop-at") + 1] for args in handbrake.calls}, {"seconds:20"})
+        self.assertEqual(estimate, 100_000)
+
+    def test_a_clip_that_does_not_encode_raises_with_its_log(self):
+        with self.assertRaises(EncodeFailed) as failed:
+            Encoder(FakeTool(lambda args: "Encode failed\n"), "x265_10bit").estimate(self.rip, "4k", 6000)
+
+        self.assertEqual(failed.exception.log, self.folder / "samples" / "title_t00 - 4k - 1.log")
