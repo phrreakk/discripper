@@ -45,6 +45,7 @@ def path_for(media: Media, format: Format, season: int | None = None,
         return folder / f"{_media_folder(media)} - {label}.mkv"
     if episode is None:
         raise ValueError("A TV episode needs an episode number")
+    assert season is not None  # _check_season raised for TV without one
     return folder / f"{_name(media)} {episode_code(season, episode)} - {label}.mkv"
 
 

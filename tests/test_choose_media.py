@@ -71,6 +71,7 @@ class ChooseShowTest(unittest.TestCase):
         found, printed = choose({"tv/44305": dict(DRAGONS_SHOW, seasons=SEASONS)},
                                 ["55509", "", "1"], "tv", tmdb_id=44305)
 
+        assert found[1] is not None
         self.assertEqual(found[1].number, 1)
         self.assertIn("You need to select a valid Season # from the table.", printed)
         self.assertIn("You need to input a value from the Season # column.", printed)
@@ -118,7 +119,7 @@ class LookupErrorExitTest(unittest.TestCase):
         self.assertIn("Please add a year to narrow down results", printed)
 
     def test_too_many_results_with_year_asks_for_more_text(self):
-        printed = self.run_choose(FakeTmdb({"search/movie": {"total_results": 40, "results": []}}), 2010)
+        printed = self.run_choose(FakeTmdb({"search/movie": {"total_results": 40, "results": []}}), "2010")
         self.assertIn("Try to add more text to the title search", printed)
 
 

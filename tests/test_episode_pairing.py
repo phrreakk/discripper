@@ -103,7 +103,7 @@ def nothing_encoded(season, episode):
 
 
 class FlagsTest(unittest.TestCase):
-    def flags(self, duration="0:22:10", runtime=22, encoded=nothing_encoded):
+    def flags(self, duration="0:22:10", runtime: int | None = 22, encoded=nothing_encoded):
         return flags(Pairing(title(1, duration), 1, Episode(3, "Animal House", runtime)), encoded)
 
     def test_a_pairing_close_to_its_tmdb_runtime_has_no_flags(self):

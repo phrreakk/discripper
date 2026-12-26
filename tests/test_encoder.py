@@ -67,7 +67,7 @@ class EncodeTest(unittest.TestCase):
             Encoder(FakeTool(handbrake_that_finishes), "vce_h265")
         with self.assertRaises(ValueError):
             Encoder(FakeTool(handbrake_that_finishes), "x265_10bit").encode(
-                self.rip, self.output, "720p")
+                self.rip, self.output, "720p")  # pyright: ignore[reportArgumentType]
 
 
 if __name__ == "__main__":

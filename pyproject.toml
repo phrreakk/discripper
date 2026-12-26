@@ -13,6 +13,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pylint>=4.1.4",
+    "pyright>=1.1.414",
 ]
 
 [tool.uv]
@@ -21,3 +22,9 @@ package = false
 [tool.pylint."messages control"]
 disable = ["all"]
 enable = ["possibly-used-before-assignment", "used-before-assignment"]
+
+[tool.pyright]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
