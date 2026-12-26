@@ -43,7 +43,7 @@ class EncodeTest(unittest.TestCase):
             # Copied untouched first, then a stereo AAC version of it.
             self.assertEqual(option("-E"), "copy,av_aac")
             self.assertEqual(option("-6"), "none,stereo")
-            self.assertEqual(option("--audio-copy-mask"), "truehd,dtshd,eac3,ac3,dts")
+            self.assertEqual(option("--audio-copy-mask"), "truehd,dtshd,eac3,ac3,dts,flac,pcm,aac")
             self.assertEqual(option("--audio-fallback"), "av_aac")
             # Every subtitle track in every language, none burned in.
             self.assertEqual(option("--subtitle-lang-list"), "any")

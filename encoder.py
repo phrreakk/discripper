@@ -21,7 +21,7 @@ PRESETS = {"4k": "H.265 MKV 2160p60 4K", "1080p": "H.265 MKV 1080p30"}
 #
 # Audio: two tracks, both from the main track, which is the first English one,
 # or the first track if none is English (HandBrake falls back to it). The first
-# is copied untouched (TrueHD Atmos, DTS-HD...) and is the default; a codec the
+# is copied untouched (TrueHD Atmos, DTS-HD, LPCM...) and is the default; a codec the
 # mask leaves out becomes AAC. The second is a stereo AAC version of it, for
 # players that can't play surround. Commentary and dubs are dropped.
 #
@@ -31,7 +31,7 @@ PRESETS = {"4k": "H.265 MKV 2160p60 4K", "1080p": "H.265 MKV 1080p30"}
 AUDIO_AND_SUBTITLES = [
     "--audio-lang-list", "eng", "--first-audio",
     "-E", "copy,av_aac", "-6", "none,stereo",
-    "--audio-copy-mask", "truehd,dtshd,eac3,ac3,dts", "--audio-fallback", "av_aac",
+    "--audio-copy-mask", "truehd,dtshd,eac3,ac3,dts,flac,pcm,aac", "--audio-fallback", "av_aac",
     "--subtitle-lang-list", "any", "--all-subtitles", "--subtitle-burned=none",
 ]
 
