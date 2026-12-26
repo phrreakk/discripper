@@ -49,6 +49,14 @@ class TitlesTest(unittest.TestCase):
                       chapters=1, size="1.1 GB"),
         ])
 
+    def test_each_title_carries_its_size_in_bytes(self):
+        text = ('TINFO:0,10,0,"919.3 MB"\nTINFO:0,11,0,"964038656"\n'
+                'TINFO:0,27,0,"title_t00.mkv"\n')
+
+        titles = Disc(info(text)).titles(self.folder / "info.log")
+
+        self.assertEqual(titles[0].size_bytes, 964038656)
+
     def test_each_title_also_carries_its_playlist_and_segment_map(self):
         # Two language versions of one movie: same length, different opening segment.
         text = ('TINFO:0,9,0,"1:31:40"\nTINFO:0,16,0,"00800.mpls"\nTINFO:0,26,0,"1-4,9"\n'

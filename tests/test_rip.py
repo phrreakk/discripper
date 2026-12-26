@@ -233,6 +233,54 @@ class RunRipTest(unittest.TestCase):
         self.assertIn("makemkvrip_t07.log", out.getvalue())
 
 
+GB = 2**30
+
+
+def sized(number, size_bytes):
+    """A movie's Disc title number whose Rip will be size_bytes."""
+    return discripper.PlannedTitle(dataclasses.replace(title(number), size_bytes=size_bytes))
+
+
+class RipSpaceTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.makemkv = FakeTool(makemkv_that_copies)
+        self.out = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def run_rip(self, titles, free):
+        discripper.runRip(plan(MOVIE, self.folder, titles), Disc(self.makemkv),
+                          Encoder(FakeTool(handbrake_that_finishes), "x265_10bit"),
+                          free=lambda folder: free)
+
+    def test_too_little_space_for_the_rips_plus_ten_percent_exits_before_ripping(self):
+        with self.assertRaises(SystemExit) as exit:
+            self.run_rip([sized(0, 60 * GB)], free=65 * GB)
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(self.makemkv.calls, [])
+        self.assertIn("Not enough free space to rip into", self.out.getvalue())
+        self.assertIn("the Rips need 60.0 GB plus 10% (66.0 GB), but only 65.0 GB is free",
+                      self.out.getvalue())
+
+    def test_space_for_the_rips_plus_ten_percent_rips(self):
+        self.run_rip([sized(0, 60 * GB)], free=66 * GB)
+
+        self.assertEqual(len(self.makemkv.calls), 1)
+
+    def test_every_title_in_the_plan_counts_toward_the_space_needed(self):
+        with self.assertRaises(SystemExit):
+            self.run_rip([sized(0, 30 * GB), sized(1, 30 * GB)], free=65 * GB)
+
+        self.assertEqual(self.makemkv.calls, [])
+
+    def test_a_title_already_ripped_does_not_count(self):
+        Disc(FakeTool(makemkv_that_copies)).rip(sized(0, 30 * GB).title, self.folder)
+
+        self.run_rip([sized(0, 30 * GB), sized(1, 30 * GB)], free=34 * GB)
+
+        self.assertEqual(len(self.makemkv.calls), 1)
+
+
 class RipPlanSummaryTest(unittest.TestCase):
     def test_a_movie_summary_names_the_media_and_folder(self):
         summary = plan(MOVIE, Path("/rips/x"), []).summary()
