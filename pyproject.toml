@@ -1,6 +1,6 @@
 [project]
 name = "discripper"
-version = "0.1.0"
+version = "0.2.0"
 description = "Back up media discs with makemkvcon and HandBrake, named for Jellyfin using TMDB"
 readme = "README.md"
 requires-python = ">=3.12"
