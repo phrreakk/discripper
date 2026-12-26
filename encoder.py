@@ -36,6 +36,15 @@ AUDIO_AND_SUBTITLES = [
 ]
 
 
+# Options given to a QSV encode to keep the whole job on the GPU. HandBrake falls
+# back to decoding, filtering and scaling on the CPU, with each frame copied to
+# and from the GPU, unless the video is decoded on the GPU and every filter can
+# run there. Both presets turn on Comb Detect and Decomb, which run only on the
+# CPU and do nothing for progressive Blu-ray and UHD sources.
+QSV_ON_THE_GPU = ["--no-comb-detect", "--no-decomb"]
+QSV_DECODING = ["--enable-hw-decoding", "qsv"]
+
+
 class EncodeFailed(Exception):
     """HandBrakeCLI did not report a finished encode. Details are in ``log``."""
 
@@ -57,6 +66,11 @@ class Encoder:
 
         An output whose earlier log shows a finished encode is kept instead of
         encoded again. Raises EncodeFailed if HandBrakeCLI doesn't finish.
+
+        A QSV encode is first tried with the video decoded on the GPU. Some
+        systems can't (HandBrake 1.11 on a Skylake GPU fails to set it up), so
+        if that encode doesn't finish it is tried again with software decoding,
+        and the failed try's log is kept with ``.qsv-decoding.log`` at the end.
         """
         if format not in PRESETS:
             raise ValueError(f"Unknown format: {format!r}")
@@ -64,9 +78,20 @@ class Encoder:
         if output.is_file() and _encode_done(log):
             return output
         output.parent.mkdir(parents=True, exist_ok=True)
-        self._run(["-Z", PRESETS[format], "-e", self._video_encoder, *AUDIO_AND_SUBTITLES,
-                   "-i", str(rip), "-o", str(output)], log)
-        if not _encode_done(log):
+
+        def handbrake(options: list[str]) -> bool:
+            self._run(["-Z", PRESETS[format], "-e", self._video_encoder, *options, *AUDIO_AND_SUBTITLES,
+                       "-i", str(rip), "-o", str(output)], log)
+            return _encode_done(log)
+
+        if not self._video_encoder.startswith("qsv"):
+            done = handbrake([])
+        else:
+            done = handbrake([*QSV_ON_THE_GPU, *QSV_DECODING])
+            if not done:
+                log.replace(output.with_suffix(".qsv-decoding.log"))
+                done = handbrake(QSV_ON_THE_GPU)
+        if not done:
             raise EncodeFailed(output, log)
         return output
 

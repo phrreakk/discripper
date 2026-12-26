@@ -50,6 +50,56 @@ class EncodeTest(unittest.TestCase):
             self.assertIn("--all-subtitles", args)
             self.assertIn("--subtitle-burned=none", args)
 
+    def test_qsv_decodes_on_the_gpu_without_the_cpu_only_deinterlace_filters(self):
+        handbrake = FakeTool(handbrake_that_finishes)
+
+        Encoder(handbrake, "qsv_h265_10bit").encode(self.rip, self.output, "1080p")
+
+        args = handbrake.calls[0]
+        self.assertEqual(args[args.index("--enable-hw-decoding") + 1], "qsv")
+        self.assertIn("--no-comb-detect", args)
+        self.assertIn("--no-decomb", args)
+
+    def test_qsv_that_cannot_decode_on_the_gpu_encodes_again_with_software_decoding(self):
+        def handbrake_without_qsv_decoding(args):
+            if "--enable-hw-decoding" in args:
+                return "ERROR: hwaccel: failed to create hwdevice\nEncode failed (error 3).\n"
+            return handbrake_that_finishes(args)
+        handbrake = FakeTool(handbrake_without_qsv_decoding)
+
+        encoded = Encoder(handbrake, "qsv_h265_10bit").encode(self.rip, self.output, "1080p")
+
+        self.assertEqual(encoded, self.output)
+        self.assertEqual(len(handbrake.calls), 2)
+        retry = handbrake.calls[1]
+        self.assertNotIn("--enable-hw-decoding", retry)
+        self.assertIn("--no-comb-detect", retry)
+        self.assertIn("--no-decomb", retry)
+        # The failed attempt's log is kept beside the Encode's own, which shows it finished.
+        folder = self.folder / "Movie"
+        self.assertIn("failed to create hwdevice",
+                      (folder / "Movie - 2160p.qsv-decoding.log").read_text(encoding="utf-8"))
+        self.assertIn("Encode done!", (folder / "Movie - 2160p.log").read_text(encoding="utf-8"))
+
+    def test_qsv_that_fails_with_software_decoding_too_raises_with_its_log(self):
+        handbrake = FakeTool(lambda args: "Encode failed (error 3).\n")
+
+        with self.assertRaises(EncodeFailed) as failed:
+            Encoder(handbrake, "qsv_h265_10bit").encode(self.rip, self.output, "1080p")
+
+        self.assertEqual(len(handbrake.calls), 2)
+        self.assertEqual(failed.exception.log, self.folder / "Movie" / "Movie - 2160p.log")
+
+    def test_nvenc_and_x265_keep_software_decoding_and_the_preset_filters(self):
+        for video_encoder in ["nvenc_h265_10bit", "x265_10bit"]:
+            handbrake = FakeTool(handbrake_that_finishes)
+
+            Encoder(handbrake, video_encoder).encode(self.rip, self.folder / video_encoder, "1080p")
+
+            args = handbrake.calls[0]
+            for option in ["--enable-hw-decoding", "--no-comb-detect", "--no-decomb"]:
+                self.assertNotIn(option, args)
+
     def test_encode_reads_the_rip_and_writes_the_output_folder(self):
         handbrake = FakeTool(handbrake_that_finishes)
 
