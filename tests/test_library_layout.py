@@ -93,6 +93,16 @@ class WindowsNameTest(unittest.TestCase):
     def test_the_media_root_is_the_name(self):
         self.assertEqual(str(media_root(SHOW)), "Breaking_Bad")
 
+    def test_a_name_with_nothing_left_falls_back_to_its_tmdb_id(self):
+        question = Media(kind="movie", tmdb_id=73919, name="?", year="2011")
+        self.assertEqual(str(media_root(question)), "tmdbid-73919")
+        self.assertEqual(str(path_for(question, "1080p")),
+                         "tmdbid-73919 (2011) [tmdbid-73919]/tmdbid-73919 (2011) [tmdbid-73919] - 1080p.mkv")
+
+    def test_a_name_of_only_dots_falls_back_to_its_tmdb_id(self):
+        dots = Media(kind="movie", tmdb_id=5, name="...", year="2000")
+        self.assertEqual(str(media_root(dots)), "tmdbid-5")
+
 class FormatTest(unittest.TestCase):
     def test_all_is_not_a_single_format(self):
         with self.assertRaises(ValueError):

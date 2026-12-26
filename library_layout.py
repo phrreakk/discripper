@@ -102,7 +102,9 @@ _WINDOWS_FORBIDDEN = str.maketrans("", "", ':?"<>|*\\/')
 
 
 def _name(media: Media) -> str:
-    return _underscored(media.name.translate(_WINDOWS_FORBIDDEN))
+    """The Name for paths; "tmdbid-N" if nothing but forbidden characters and dots is left."""
+    name = _underscored(media.name.translate(_WINDOWS_FORBIDDEN))
+    return name if name.rstrip(".") else f"tmdbid-{media.tmdb_id}"
 
 
 def _former_name(media: Media) -> str:
