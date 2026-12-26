@@ -27,6 +27,29 @@ class EncodeTest(unittest.TestCase):
         self.assertEqual(presets, ["H.265 MKV 2160p60 4K", "H.265 MKV 1080p30"])
         self.assertEqual(encoders, ["nvenc_h265_10bit", "nvenc_h265_10bit"])
 
+    def test_every_format_copies_the_main_audio_adds_stereo_and_keeps_soft_subtitles(self):
+        handbrake = FakeTool(handbrake_that_finishes)
+        encoder = Encoder(handbrake, "x265_10bit")
+
+        encoder.encode(self.rip, self.folder / "a - 2160p.mkv", "4k")
+        encoder.encode(self.rip, self.folder / "a - 1080p.mkv", "1080p")
+
+        for args in handbrake.calls:
+            def option(name):
+                return args[args.index(name) + 1]
+            # The first English track, or the first track if none is English.
+            self.assertEqual(option("--audio-lang-list"), "eng")
+            self.assertIn("--first-audio", args)
+            # Copied untouched first, then a stereo AAC version of it.
+            self.assertEqual(option("-E"), "copy,av_aac")
+            self.assertEqual(option("-6"), "none,stereo")
+            self.assertEqual(option("--audio-copy-mask"), "truehd,dtshd,eac3,ac3,dts")
+            self.assertEqual(option("--audio-fallback"), "av_aac")
+            # Every subtitle track in every language, none burned in.
+            self.assertEqual(option("--subtitle-lang-list"), "any")
+            self.assertIn("--all-subtitles", args)
+            self.assertIn("--subtitle-burned=none", args)
+
     def test_encode_reads_the_rip_and_writes_the_output_folder(self):
         handbrake = FakeTool(handbrake_that_finishes)
 

@@ -16,6 +16,25 @@ ENCODERS = ["qsv_h265_10bit", "nvenc_h265_10bit", "x265_10bit"]
 # The HandBrake preset each Format is encoded with.
 PRESETS = {"4k": "H.265 MKV 2160p60 4K", "1080p": "H.265 MKV 1080p30"}
 
+# Audio and subtitle options given on top of either preset, whose own keep only
+# the first audio track, downmixed to stereo AAC, and burn in forced subtitles.
+#
+# Audio: two tracks, both from the main track, which is the first English one,
+# or the first track if none is English (HandBrake falls back to it). The first
+# is copied untouched (TrueHD Atmos, DTS-HD...) and is the default; a codec the
+# mask leaves out becomes AAC. The second is a stereo AAC version of it, for
+# players that can't play surround. Commentary and dubs are dropped.
+#
+# Subtitles: every track in every language, as soft tracks. Nothing is burned
+# in, so the preset's foreign audio search adds the forced subtitles it finds as
+# a soft track of their own, set to show forced lines only and made default.
+AUDIO_AND_SUBTITLES = [
+    "--audio-lang-list", "eng", "--first-audio",
+    "-E", "copy,av_aac", "-6", "none,stereo",
+    "--audio-copy-mask", "truehd,dtshd,eac3,ac3,dts", "--audio-fallback", "av_aac",
+    "--subtitle-lang-list", "any", "--all-subtitles", "--subtitle-burned=none",
+]
+
 
 class EncodeFailed(Exception):
     """HandBrakeCLI did not report a finished encode. Details are in ``log``."""
@@ -45,7 +64,7 @@ class Encoder:
         if output.is_file() and _encode_done(log):
             return output
         output.parent.mkdir(parents=True, exist_ok=True)
-        self._run(["-Z", PRESETS[format], "-e", self._video_encoder,
+        self._run(["-Z", PRESETS[format], "-e", self._video_encoder, *AUDIO_AND_SUBTITLES,
                    "-i", str(rip), "-o", str(output)], log)
         if not _encode_done(log):
             raise EncodeFailed(output, log)
