@@ -64,6 +64,28 @@ class TvLayoutTest(unittest.TestCase):
             path_for(SHOW, "4k", season=1)
 
 
+class WindowsNameTest(unittest.TestCase):
+    def test_characters_windows_forbids_are_dropped_from_a_movie_name(self):
+        wicked = Media(kind="movie", tmdb_id=967941, name="Wicked: For Good", year="2025")
+        self.assertEqual(
+            str(path_for(wicked, "1080p")),
+            "Wicked_For_Good (2025) [tmdbid-967941]/Wicked_For_Good (2025) [tmdbid-967941] - 1080p.mkv")
+
+    def test_characters_windows_forbids_are_dropped_from_an_episode_name(self):
+        what_if = Media(kind="tv", tmdb_id=91363, name="What If...?", year="2021")
+        self.assertEqual(
+            str(path_for(what_if, "4k", season=1, episode=2)),
+            "What_If... (2021) [tmdbid-91363]/Season 01/What_If... S01E02 - 2160p.mkv")
+
+    def test_every_forbidden_character_is_dropped(self):
+        odd = Media(kind="movie", tmdb_id=1, name='a<b>c"d|e*f?g\\h/i: j', year="2000")
+        self.assertEqual(str(folder_for(odd)), "abcdefghi_j (2000) [tmdbid-1]")
+
+    def test_a_forbidden_character_between_spaces_leaves_one_underscore(self):
+        acdc = Media(kind="movie", tmdb_id=2, name="AC / DC", year="1991")
+        self.assertEqual(str(folder_for(acdc)), "AC_DC (1991) [tmdbid-2]")
+
+
 class FormatTest(unittest.TestCase):
     def test_all_is_not_a_single_format(self):
         with self.assertRaises(ValueError):

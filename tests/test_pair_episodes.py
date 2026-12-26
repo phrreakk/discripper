@@ -14,7 +14,8 @@ from media_lookup import Media, MediaLookup  # noqa: E402
 from tests.fakes import StrictTmdb  # noqa: E402
 
 SHOW = Media(kind="tv", tmdb_id=4269, name="The Transformers", year="1984")
-SEASON_FOLDER = "The_Transformers (1984) [tmdbid-4269]/Season {:02d}"
+# Under the run's FOLDER: the Media's own folder, then its Library layout.
+SEASON_FOLDER = "The_Transformers/The_Transformers (1984) [tmdbid-4269]/Season {:02d}"
 
 
 def title(number, duration="0:22:10"):
@@ -48,11 +49,11 @@ def tables(printed):
 
 class PairEpisodesTest(unittest.TestCase):
     def setUp(self):
-        self.library = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.tmdb = StrictTmdb({"tv/4269/season/1": season(1, 13), "tv/4269/season/0": season(0, 3)})
 
     def encode(self, season_number, episode, label="2160p"):
-        folder = self.library / SEASON_FOLDER.format(season_number)
+        folder = self.root / SEASON_FOLDER.format(season_number)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"The_Transformers S{season_number:02d}E{episode:02d} - {label}.mkv").touch()
 
@@ -61,7 +62,7 @@ class PairEpisodesTest(unittest.TestCase):
         self.out = io.StringIO()
         with mock.patch("builtins.input", side_effect=typed), redirect_stdout(self.out):
             pairings = discripper.pairEpisodes(titles, SHOW, picked, MediaLookup(self.tmdb),
-                                               self.library, list(formats))
+                                               self.root, list(formats))
         self.tables = tables(self.out.getvalue())
         return [(p.title.number, p.season, p.episode.number if p.episode else None)
                 for p in pairings]
@@ -125,7 +126,7 @@ class PairEpisodesTest(unittest.TestCase):
         with mock.patch("builtins.input", side_effect=["1=1", "", "n", "", "y"]) as typed, \
                 redirect_stdout(io.StringIO()):
             pairings = discripper.pairEpisodes([title(n) for n in range(1, 4)], SHOW, 1,
-                                               MediaLookup(self.tmdb), self.library,
+                                               MediaLookup(self.tmdb), self.root,
                                                ["4k", "1080p"])
 
         self.assertEqual([p.episode and p.episode.number for p in pairings], [1, 2, 3])
@@ -148,7 +149,7 @@ class PairEpisodesTest(unittest.TestCase):
         with mock.patch("builtins.input", side_effect=["1=1", "", "y"]) as typed, \
                 redirect_stdout(io.StringIO()):
             discripper.pairEpisodes([title(1), title(2)], SHOW, 1, MediaLookup(self.tmdb),
-                                    self.library, ["1080p"])
+                                    self.root, ["1080p"])
 
         prompts = [call.args[0] for call in typed.call_args_list]
         self.assertIn("S01E02", prompts[2])
@@ -168,6 +169,35 @@ class PairEpisodesTest(unittest.TestCase):
         self.assertEqual(got, [(1, 1, 1), (2, 1, 2), (3, 1, None)])
         self.assertEqual(self.tables[1][0]["Flags"], "also title 3")
         self.assertIn("Disc titles 1 and 3 share S01E01", self.out.getvalue())
+
+
+class EncodesUnderTheOldNameTest(unittest.TestCase):
+    """Before Names dropped the characters Windows forbids, "Transformers: Prime" was
+    "Transformers:_Prime"; its Encodes under that name still count."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.show = Media(kind="tv", tmdb_id=31221, name="Transformers: Prime", year="2010")
+        self.tmdb = StrictTmdb({"tv/31221/season/1": season(1, 26)})
+        folder = self.root / "Transformers:_Prime/Transformers:_Prime (2010) [tmdbid-31221]/Season 01"
+        folder.mkdir(parents=True)
+        for episode in (1, 2):
+            (folder / f"Transformers:_Prime S01E{episode:02d} - 2160p.mkv").touch()
+
+    def test_the_proposal_starts_after_episodes_encoded_under_the_old_name(self):
+        with mock.patch("builtins.input", side_effect=[""]), redirect_stdout(io.StringIO()):
+            pairings = discripper.pairEpisodes([title(1)], self.show, 1, MediaLookup(self.tmdb),
+                                               self.root, ["4k"])
+
+        self.assertEqual([p.episode and p.episode.number for p in pairings], [3])
+
+    def test_replacing_an_encode_under_the_old_name_is_confirmed(self):
+        with mock.patch("builtins.input", side_effect=["1=2", "", "y"]) as typed, \
+                redirect_stdout(io.StringIO()):
+            discripper.pairEpisodes([title(1)], self.show, 1, MediaLookup(self.tmdb),
+                                    self.root, ["4k"])
+
+        self.assertIn("S01E02", [call.args[0] for call in typed.call_args_list][2])
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ We do not want to repear outselves so I do an os file check to see if the media 
 
 * A free TMDB user account and READ API key
     * I'm not going to spend hundreds of dollars using IMDB API.
-* makemkvcon and HandBrakeCLI on your `PATH`
+* makemkvcon and HandBrakeCLI on your `PATH` (on Windows, see [Windows](#windows))
 * [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and the dependencies below
     * python requests
         * To make requests to TMDB API
@@ -43,6 +43,26 @@ uv sync                                   # create .venv with Python and depende
 echo 'TMDB_API_KEY=<your read token>' > .env
 uv run discripper.py -t "Pacific Rim" ~/Videos/rips
 ```
+
+### Windows
+
+discripper also runs on Windows 11. CI tests only Linux. Intel graphics with Quick Sync (for example Iris Xe) encode 10-bit HEVC in hardware with the default `qsv_h265_10bit` encoder. Intel's standard Windows graphics driver already includes Quick Sync, so you don't need to install anything else for it.
+
+1. Install [MakeMKV](https://www.makemkv.com/download/). discripper finds `makemkvcon64.exe` in `C:\Program Files (x86)\MakeMKV\`, so you don't need to add it to `PATH`.
+2. Download HandBrakeCLI from [HandBrake's downloads](https://handbrake.fr/downloads2.php), under "Command Line Version". It's a zip file, separate from the HandBrake app. Unzip it to a folder such as `C:\Tools\HandBrakeCLI` and add that folder to your user `PATH`: Settings → System → About → Advanced system settings → Environment Variables. Then open a new terminal.
+3. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then from the discripper folder in PowerShell:
+
+   ```
+   uv sync
+   Set-Content .env 'TMDB_API_KEY=<your read token>'
+   uv run discripper.py -t "Pacific Rim" D:\Rips
+   ```
+
+   discripper reads `.env` from the folder you run it in, so run it from the discripper folder.
+
+To check that Quick Sync works, encode one short 1080p title. The Encode's log should show `H.265 encoder: yes (8bit: yes, 10bit: yes)` and a high frame rate.
+
+Names lose the characters Windows forbids in file names (`: ? " < > | * \ /`) on every OS. That way an Encode gets the same path whichever machine made it: "Wicked: For Good" becomes `Wicked_For_Good`. Encodes made before this change keep their old names, and discripper still counts them when it checks which Episodes already have an Encode.
 
 Run the checks that CI runs:
 
