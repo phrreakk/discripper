@@ -172,12 +172,21 @@ class EstimateTest(unittest.TestCase):
 
         self.assertEqual(estimate, 6_000_000)
 
-    def test_the_clips_are_deleted_and_their_logs_kept_beside_the_rip(self):
+    def test_the_clips_are_encoded_beside_the_rip_in_a_folder_jellyfin_does_not_read_as_extras(self):
+        folders = []
+
+        def handbrake(args):
+            folders.append(Path(args[args.index("-o") + 1]).parent)
+            return handbrake_writing(1000)(args)
+
+        Encoder(FakeTool(handbrake), "x265_10bit").estimate(self.rip, "1080p", 6000)
+
+        self.assertEqual(set(folders), {self.folder / "size-estimate"})
+
+    def test_the_clips_folder_is_deleted_once_the_estimate_is_made(self):
         Encoder(FakeTool(handbrake_writing(1000)), "x265_10bit").estimate(self.rip, "1080p", 6000)
 
-        samples = self.folder / "samples"
-        self.assertEqual(list(samples.glob("*.mkv")), [])
-        self.assertEqual(len(list(samples.glob("title_t00 - 1080p - *.log"))), SAMPLES)
+        self.assertEqual(list(self.folder.iterdir()), [])
 
     def test_a_title_too_short_for_full_clips_gets_shorter_ones(self):
         handbrake = FakeTool(handbrake_writing(1000))
@@ -191,4 +200,15 @@ class EstimateTest(unittest.TestCase):
         with self.assertRaises(EncodeFailed) as failed:
             Encoder(FakeTool(lambda args: "Encode failed\n"), "x265_10bit").estimate(self.rip, "4k", 6000)
 
-        self.assertEqual(failed.exception.log, self.folder / "samples" / "title_t00 - 4k - 1.log")
+        self.assertEqual(failed.exception.log, self.folder / "size-estimate" / "title_t00 - 4k - 1.log")
+
+    def test_a_clip_left_by_a_failed_encode_is_deleted_and_its_log_kept(self):
+        def handbrake(args):
+            handbrake_writing(1000)(args)
+            return "Encode failed\n"
+
+        with self.assertRaises(EncodeFailed):
+            Encoder(FakeTool(handbrake), "x265_10bit").estimate(self.rip, "4k", 6000)
+
+        self.assertEqual([path.name for path in (self.folder / "size-estimate").iterdir()],
+                         ["title_t00 - 4k - 1.log"])
