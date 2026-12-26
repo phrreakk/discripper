@@ -27,6 +27,21 @@ def handbrake_that_finishes(args):
     return f'"File": "{output}"\nEncode done!\n'
 
 
+def handbrake_writing(bytes_per_second):
+    """Like handbrake_that_finishes, but the output holds bytes_per_second for each second encoded.
+
+    Only a clip (--stop-at seconds:N) gets a size; a full encode's output is empty.
+    """
+    def output(args):
+        printed = handbrake_that_finishes(args)
+        if "--stop-at" in args:
+            seconds = int(args[args.index("--stop-at") + 1].removeprefix("seconds:"))
+            with open(args[args.index("-o") + 1], "wb") as clip:
+                clip.write(b"\0" * bytes_per_second * seconds)
+        return printed
+    return output
+
+
 def makemkv_that_copies(args):
     """What makemkvcon -r mkv prints after a good copy; also writes the Rip."""
     folder, title = args[-1], int(args[-2])

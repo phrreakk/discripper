@@ -11,12 +11,12 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import discripper  # noqa: E402
 from disc import Disc, DiscTitle  # noqa: E402
-from encoder import Encoder  # noqa: E402
+from encoder import SAMPLES, Encoder  # noqa: E402
 from media_lookup import Media, MediaLookup  # noqa: E402
 from tests.test_choose_media import DRAGON, DRAGONS_SHOW, SEASONS  # noqa: E402
 from tests.fakes import StrictTmdb  # noqa: E402
 from tests.planes_titles import EXTRA, T02, T03, T04  # noqa: E402
-from tests.fakes import FakeTool, handbrake_that_finishes, makemkv_that_copies  # noqa: E402
+from tests.fakes import FakeTool, handbrake_that_finishes, handbrake_writing, makemkv_that_copies  # noqa: E402
 
 MOVIE = Media(kind="movie", tmdb_id=10191, name="How to Train Your Dragon", year="2010")
 SHOW = Media(kind="tv", tmdb_id=44305, name="DreamWorks Dragons", year="2012")
@@ -109,14 +109,17 @@ class RunRipTest(unittest.TestCase):
             return makemkv_that_copies(args)
 
         def handbrake(args):
-            steps.append(f"encode {Path(args[args.index('-i') + 1]).name}")
+            step = "sample" if "--start-at" in args else "encode"
+            steps.append(f"{step} {Path(args[args.index('-i') + 1]).name}")
             return handbrake_that_finishes(args)
 
         with redirect_stdout(io.StringIO()):
             discripper.runRip(plan(SHOW, folder, [planned(2, 1, 5), planned(3, 1, 6)], 1, ["1080p"]),
                               Disc(FakeTool(makemkv)), Encoder(FakeTool(handbrake), "x265_10bit"))
 
-        self.assertEqual(steps, ["rip 2", "rip 3", "encode title_t02.mkv", "encode title_t03.mkv"])
+        self.assertEqual(steps, ["rip 2", "rip 3",
+                                 *["sample title_t02.mkv"] * SAMPLES, *["sample title_t03.mkv"] * SAMPLES,
+                                 "encode title_t02.mkv", "encode title_t03.mkv"])
 
     def test_the_disc_can_be_ejected_once_the_last_rip_is_done(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -131,7 +134,7 @@ class RunRipTest(unittest.TestCase):
         eject = lines.index("Every Disc title is ripped. You can eject the disc.")
         self.assertTrue(lines[eject - 1].startswith("Rip completed:"))
         self.assertTrue(lines[eject - 1].endswith("title_t03.mkv"))
-        self.assertTrue(lines[eject + 1].startswith("Encoding"))
+        self.assertTrue(lines[eject + 1].startswith("Estimating Encode sizes"))
 
     def test_each_rip_is_announced_before_it_starts(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -279,6 +282,67 @@ class RipSpaceTest(unittest.TestCase):
         self.run_rip([sized(0, 30 * GB), sized(1, 30 * GB)], free=34 * GB)
 
         self.assertEqual(len(self.makemkv.calls), 1)
+
+
+class EncodeSpaceTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.out = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def run_rip(self, handbrake, free, formats=("4k",)):
+        # One 1:40:00 (6000 s) movie; the rip itself takes no space.
+        titles = [discripper.PlannedTitle(dataclasses.replace(title(0), duration="1:40:00"))]
+        discripper.runRip(plan(MOVIE, self.folder, titles, formats=formats),
+                          Disc(FakeTool(makemkv_that_copies)), Encoder(handbrake, "x265_10bit"),
+                          free=lambda folder: free)
+
+    def full_encodes(self, handbrake):
+        return [args for args in handbrake.calls if "--start-at" not in args]
+
+    def test_too_little_space_for_the_encodes_plus_ten_percent_exits_before_encoding(self):
+        # 1 MiB a second for 6000 s is about 5.9 GB; plus 10% is 6.4 GB.
+        handbrake = FakeTool(handbrake_writing(2**20))
+
+        with self.assertRaises(SystemExit) as exit:
+            self.run_rip(handbrake, free=6 * GB)
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(self.full_encodes(handbrake), [])
+        self.assertIn("the Encodes need about 5.9 GB plus 10% (6.4 GB), but only 6.0 GB is free",
+                      self.out.getvalue())
+        self.assertIn("The Rips are kept in", self.out.getvalue())
+
+    def test_space_for_the_encodes_plus_ten_percent_encodes(self):
+        handbrake = FakeTool(handbrake_writing(2**20))
+
+        self.run_rip(handbrake, free=7 * GB)
+
+        self.assertEqual(len(self.full_encodes(handbrake)), 1)
+
+    def test_every_format_counts_toward_the_space_needed(self):
+        handbrake = FakeTool(handbrake_writing(2**20))
+
+        with self.assertRaises(SystemExit):
+            self.run_rip(handbrake, free=7 * GB, formats=("4k", "1080p"))
+
+        self.assertEqual(self.full_encodes(handbrake), [])
+
+    def test_a_format_already_encoded_is_not_sampled(self):
+        self.run_rip(FakeTool(handbrake_writing(2**20)), free=7 * GB)
+        again = FakeTool(handbrake_writing(2**20))
+
+        self.run_rip(again, free=7 * GB, formats=("4k", "1080p"))
+
+        self.assertEqual([args[args.index("-Z") + 1] for args in again.calls],
+                         ["H.265 MKV 1080p30"] * (SAMPLES + 1))
+
+    def test_a_sample_that_does_not_encode_exits_naming_its_log(self):
+        with self.assertRaises(SystemExit) as exit:
+            self.run_rip(FakeTool(lambda args: "Encode failed\n"), free=7 * GB)
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertIn("A sample clip did not encode", self.out.getvalue())
+        self.assertIn("title_t00 - 4k - 1.log", self.out.getvalue())
 
 
 class RipPlanSummaryTest(unittest.TestCase):

@@ -465,8 +465,8 @@ def planRip(args, lookup, disc):
                    formats=FORMATS[args.format], folder=folder, library=library)
 
 
-# The free space a run needs on top of its Rips' total size, as a share of it.
-RIP_SPACE_MARGIN = 0.10
+# The free space a run needs on top of its Rips' or Encodes' total size, as a share of it.
+SPACE_MARGIN = 0.10
 
 
 def freeSpace(folder):
@@ -483,17 +483,54 @@ def freeSpace(folder):
 def checkRipSpace(plan, disc, free=freeSpace):
     """Exit, saying how much space is needed and free, if plan.folder's drive can't hold its Rips.
 
-    The Rips need their size (as makemkvcon lists it) plus RIP_SPACE_MARGIN.
+    The Rips need their size (as makemkvcon lists it) plus SPACE_MARGIN.
     Disc titles already ripped into plan.folder aren't counted.
     """
     size = sum(planned.title.size_bytes for planned in plan.titles
                if not disc.is_ripped(planned.title, plan.folder))
-    needed = int(size * (1 + RIP_SPACE_MARGIN))
+    needed = int(size * (1 + SPACE_MARGIN))
     available = free(plan.folder)
     if available < needed:
         print(f"Not enough free space to rip into {plan.folder}: the Rips need {_gb(size)} "
-              f"plus {RIP_SPACE_MARGIN:.0%} ({_gb(needed)}), but only {_gb(available)} is free.")
+              f"plus {SPACE_MARGIN:.0%} ({_gb(needed)}), but only {_gb(available)} is free.")
         sys.exit(1)
+
+
+def checkEncodeSpace(plan, rips, encoder, free=freeSpace):
+    """Exit, saying how much space is needed and free, if plan.library's drive can't hold the Encodes.
+
+    Each Encode's size is estimated from sample clips (see Encoder.estimate); the
+    Encodes need the total plus SPACE_MARGIN. Encodes already finished aren't
+    counted. rips is the (PlannedTitle, Rip path) pairs runRip ripped.
+    """
+    todo = [(planned, rip, format) for planned, rip in rips for format in plan.formats
+            if not encoder.is_encoded(plan.library / library_layout.path_for(
+                plan.media, format, planned.season, planned.episode))]
+    if not todo:
+        return
+    print("Estimating Encode sizes from sample clips...Please wait...")
+    try:
+        size = sum(encoder.estimate(rip, format, _seconds(planned.title.duration))
+                   for planned, rip, format in todo)
+    except EncodeFailed as err:
+        print(f"A sample clip did not encode: {err.output}")
+        print(f"Please review {err.log} for additional details.")
+        sys.exit(1)
+    needed = int(size * (1 + SPACE_MARGIN))
+    available = free(plan.library)
+    if available < needed:
+        print(f"Not enough free space to encode into {plan.library}: the Encodes need about "
+              f"{_gb(size)} plus {SPACE_MARGIN:.0%} ({_gb(needed)}), but only {_gb(available)} "
+              f"is free. The Rips are kept in {plan.folder}; run again once there is room.")
+        sys.exit(1)
+
+
+def _seconds(duration):
+    """The seconds in a Disc title's duration such as "1:38:02"."""
+    seconds = 0
+    for part in duration.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds
 
 
 def _gb(size):
@@ -504,7 +541,8 @@ def runRip(plan, disc, encoder, free=freeSpace):
     """Rip every Disc title in plan, then encode each Rip at each Format, in plan order.
 
     Exits before ripping anything if the drive lacks space for the Rips (see
-    checkRipSpace), and at the first failed Rip. A failed Encode doesn't stop the others: every
+    checkRipSpace), at the first failed Rip, and before encoding anything if the
+    Library's drive lacks space for the Encodes (see checkEncodeSpace). A failed Encode doesn't stop the others: every
     failure is reported once the Encodes are done, then the run exits.
     """
     checkRipSpace(plan, disc, free)
@@ -520,6 +558,7 @@ def runRip(plan, disc, encoder, free=freeSpace):
         print(f"Rip completed: {rip}")
         rips.append((planned, rip))
     print("Every Disc title is ripped. You can eject the disc.")
+    checkEncodeSpace(plan, rips, encoder, free)
     failed = []
     for planned, rip in rips:
         for format in plan.formats:
