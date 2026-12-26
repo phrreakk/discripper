@@ -307,6 +307,13 @@ class PlanRipTest(unittest.TestCase):
 
         self.assertEqual(got.folder, Path(self.folder) / "How_to_Train_Your_Dragon")
 
+    def test_a_name_loses_the_characters_windows_forbids_in_its_rip_folder(self):
+        wicked = {"id": 967941, "original_title": "Wicked: For Good", "release_date": "2025-11-21"}
+        got = self.planRip(["--tmdbid", "967941"], ["1"], {"movie/967941": wicked})
+
+        self.assertEqual(got.folder, Path(self.folder) / "Wicked_For_Good")
+        self.assertTrue(got.folder.is_dir())
+
     def test_a_tv_disc_rips_into_a_folder_named_after_its_disc_label(self):
         got = self.planTv([], label="DRAGONS_S1_D2")
 

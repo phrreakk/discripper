@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 
+import os
 import re
 import sys
-import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +15,7 @@ from disc import Disc, DiscTitle, RipFailed, segments_differing
 import episode_pairing
 from encoder import ENCODERS, EncodeFailed, Encoder
 from media_lookup import LookupFailed, Media, MediaLookup, NoResults, TooManyResults, tmdb_fetch
-from tool_run import tool
+from tool_run import find_tool, tool
 
 
 # The Formats each --format choice encodes, in order.
@@ -32,13 +32,26 @@ def tmdbKey(envFile: str | Path = ".env"):
     return key
 
 
+# The tools discripper runs: the names each is installed under, the folders its
+# installer puts it in without adding it to PATH (on Windows), and where to get it.
+TOOLS = [
+    (["makemkvcon64", "makemkvcon"],
+     [Path(r"C:\Program Files (x86)\MakeMKV"), Path(r"C:\Program Files\MakeMKV")]
+     if os.name == "nt" else [],
+     "https://www.makemkv.com/download/"),
+    (["HandBrakeCLI"], [], "https://handbrake.fr/downloads2.php (the command line version)"),
+]
+
+
 def getRequirements():
-    """Return the paths to makemkvcon and HandBrakeCLI; exit if either isn't on PATH."""
+    """Return the paths to makemkvcon and HandBrakeCLI; exit, saying where to get one, if it's missing."""
     paths = []
-    for app in ["makemkvcon", "HandBrakeCLI"]:
-        path = shutil.which(app)
+    for names, folders, download in TOOLS:
+        path = find_tool(names, folders)
         if path is None:
-            print("The path to " + app + " was not found.")
+            print(f"{' or '.join(names)} was not found on PATH"
+                  + "".join(f" or in {folder}" for folder in folders) + ".")
+            print(f"Get it from {download} and add its folder to PATH.")
             sys.exit(1)
         paths.append(path)
     return paths
@@ -164,19 +177,21 @@ def _chooseMedia(lookup, kind, name, year, tmdbId):
     return media, season
 
 
-def pairEpisodes(titles, media, season, lookup, library, formats):
+def pairEpisodes(titles, media, season, lookup, root, formats):
     """Pair the chosen Disc titles with Episodes of the show, letting the user change the pairing.
 
     season is the Season number picked for the run; the proposal starts at its
-    first Episode with an Encode at no Format under library. Accepting asks once
-    before replacing Encodes at formats, the Formats this run encodes at.
+    first Episode with an Encode at no Format under root, the run's FOLDER.
+    Accepting asks once before replacing Encodes at formats, the Formats this
+    run encodes at.
     Returns the accepted Pairings, one per Disc title, in title-number order.
     """
     episodes = {season: lookup.episodes(media, season)}
 
     def encodedAt(seasonNumber, episode, atFormats):
-        return any((library / library_layout.path_for(media, format, seasonNumber, episode)).is_file()
-                   for format in atFormats)
+        return any((root / path).is_file()
+                   for format in atFormats
+                   for path in library_layout.known_paths_for(media, format, seasonNumber, episode))
 
     def hasEncode(seasonNumber, episode):
         return encodedAt(seasonNumber, episode, FORMATS["all"])
@@ -419,7 +434,7 @@ def planRip(args, lookup, disc):
         year = str(args.year) if args.year is not None else askYear(args.media)
     media, season = chooseMedia(lookup, args.media, name, year, args.tmdbid)
 
-    library = Path(args.FOLDER) / "_".join(media.name.split())
+    library = Path(args.FOLDER) / library_layout.media_root(media)
     library.mkdir(parents=True, exist_ok=True)
     infoLog = library / "makemkvinfo.log"
     titles = disc.titles(infoLog)
@@ -438,7 +453,7 @@ def planRip(args, lookup, disc):
     if args.media == "tv":
         assert season is not None  # chooseMedia always picks a Season for TV
         try:
-            pairings = pairEpisodes(chosen, media, season.number, lookup, library,
+            pairings = pairEpisodes(chosen, media, season.number, lookup, Path(args.FOLDER),
                                     FORMATS[args.format])
         except LookupFailed as err:
             print(f"TMDB request failed: {err}")
