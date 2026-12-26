@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -464,12 +465,49 @@ def planRip(args, lookup, disc):
                    formats=FORMATS[args.format], folder=folder, library=library)
 
 
-def runRip(plan, disc, encoder):
+# The free space a run needs on top of its Rips' total size, as a share of it.
+RIP_SPACE_MARGIN = 0.10
+
+
+def freeSpace(folder):
+    """The bytes free on the drive that holds folder, as the OS reports it.
+
+    folder needn't exist yet: the space is measured at its nearest existing parent.
+    """
+    folder = Path(folder).absolute()
+    while not folder.exists():
+        folder = folder.parent
+    return shutil.disk_usage(folder).free
+
+
+def checkRipSpace(plan, disc, free=freeSpace):
+    """Exit, saying how much space is needed and free, if plan.folder's drive can't hold its Rips.
+
+    The Rips need their size (as makemkvcon lists it) plus RIP_SPACE_MARGIN.
+    Disc titles already ripped into plan.folder aren't counted.
+    """
+    size = sum(planned.title.size_bytes for planned in plan.titles
+               if not disc.is_ripped(planned.title, plan.folder))
+    needed = int(size * (1 + RIP_SPACE_MARGIN))
+    available = free(plan.folder)
+    if available < needed:
+        print(f"Not enough free space to rip into {plan.folder}: the Rips need {_gb(size)} "
+              f"plus {RIP_SPACE_MARGIN:.0%} ({_gb(needed)}), but only {_gb(available)} is free.")
+        sys.exit(1)
+
+
+def _gb(size):
+    return f"{size / 2**30:.1f} GB"  # binary units, as makemkvcon lists sizes
+
+
+def runRip(plan, disc, encoder, free=freeSpace):
     """Rip every Disc title in plan, then encode each Rip at each Format, in plan order.
 
-    Exits at the first failed Rip. A failed Encode doesn't stop the others: every
+    Exits before ripping anything if the drive lacks space for the Rips (see
+    checkRipSpace), and at the first failed Rip. A failed Encode doesn't stop the others: every
     failure is reported once the Encodes are done, then the run exits.
     """
+    checkRipSpace(plan, disc, free)
     rips = []
     for planned in plan.titles:
         try:

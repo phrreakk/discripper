@@ -20,6 +20,7 @@ MIN_LENGTH = 300
 _CHAPTERS = 8
 _DURATION = 9
 _SIZE = 10
+_SIZE_BYTES = 11
 _PLAYLIST = 16
 _SEGMENTS = 26
 _FILE_NAME = 27
@@ -52,6 +53,8 @@ class DiscTitle:
     # Playlists makemkvcon skipped because they play exactly this title. On the
     # Planes disc, only the English copy had one.
     duplicates: tuple[str, ...] = ()
+    # The Rip's size in bytes (size is the same, rounded for people to read).
+    size_bytes: int = 0
 
 
 class RipFailed(Exception):
@@ -89,7 +92,8 @@ class Disc:
                           size=found.get(_SIZE, ""),
                           playlist=found.get(_PLAYLIST, ""),
                           segments=found.get(_SEGMENTS, ""),
-                          duplicates=tuple(duplicates.get(found.get(_PLAYLIST, ""), ())))
+                          duplicates=tuple(duplicates.get(found.get(_PLAYLIST, ""), ())),
+                          size_bytes=int(found.get(_SIZE_BYTES, "0") or 0))
                 for number, found in sorted(attributes.items())
                 # A Disc title with no file name can't be ripped, so it isn't offered.
                 if _FILE_NAME in found]
@@ -102,6 +106,10 @@ class Disc:
                 return match.group(1) or None
         return None
 
+    def is_ripped(self, title: DiscTitle, folder: Path) -> bool:
+        """Whether an earlier rip() of title into folder finished, so rip() won't copy it again."""
+        return _copy_complete(_rip_log(title, folder), folder / title.file_name)
+
     def rip(self, title: DiscTitle, folder: Path) -> Path:
         """Rip one Disc title into folder and return the Rip's path.
 
@@ -109,8 +117,8 @@ class Disc:
         again. Raises RipFailed if makemkvcon doesn't finish the copy.
         """
         rip = folder / title.file_name
-        log = folder / f"makemkvrip_t{title.number:02d}.log"
-        if _copy_complete(log, rip):
+        log = _rip_log(title, folder)
+        if self.is_ripped(title, folder):
             return rip
         folder.mkdir(parents=True, exist_ok=True)
         self._run(["-r", "--cache=2048", "--noscan", f"--minlength={MIN_LENGTH}",
@@ -136,6 +144,10 @@ def _segment_set(segments: str) -> set[int]:
         elif part.strip():
             found.add(int(part))
     return found
+
+
+def _rip_log(title: DiscTitle, folder: Path) -> Path:
+    return folder / f"makemkvrip_t{title.number:02d}.log"
 
 
 def _copy_complete(log: Path, rip: Path) -> bool:
