@@ -1,0 +1,15 @@
+# Groups the notes that `gh release create --generate-notes` writes, by PR label.
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+    - title: Fixes
+      labels:
+        - bug
+    - title: Other changes
+      labels:
+        - "*"

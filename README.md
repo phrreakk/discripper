@@ -71,6 +71,21 @@ uv run python scripts/record_tmdb_fixtures.py
 
 The recorder saves response bodies only, never your token. `tests/test_fixtures_hold_no_token.py` fails if a fixture ever contains anything that looks like one.
 
+### Releases
+
+Releases follow [semantic versioning](https://semver.org/), with tags like `v0.2.0`. Choose the bump by hand: major for breaking changes (for example to the command line flags or the Library layout), minor for features, patch for fixes. Releases stay below 1.0 for now.
+
+1. In a PR, set `version` in `pyproject.toml` to the new version (for example `0.2.0`), and merge it.
+2. Tag the merged commit on `main` and push the tag:
+
+   ```
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It checks that the tag matches `pyproject.toml`, runs the CI checks, and creates a GitHub Release with generated notes.
+
+The notes group merged PRs by label (see `.github/release.yml`): `enhancement` under Features, `bug` under Fixes, and everything else under Other changes. PRs labelled `skip-changelog` are left out. Label each PR before merging it, so it lands in the right group.
+
 ## Usage
 
 ```
