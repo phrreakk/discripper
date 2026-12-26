@@ -46,7 +46,7 @@ uv run discripper.py -t "Pacific Rim" ~/Videos/rips
 
 ### Windows
 
-discripper also runs on Windows 11. CI tests only Linux. Intel graphics with Quick Sync (for example Iris Xe) encode 10-bit HEVC in hardware with the default `qsv_h265_10bit` encoder. Intel's standard Windows graphics driver already includes Quick Sync, so you don't need to install anything else for it.
+discripper also runs on Windows 11. CI tests only Linux. Intel graphics with Quick Sync (for example Iris Xe) encode 10-bit HEVC in hardware with the default `qsv_h265_10bit` encoder. Intel's standard Windows graphics driver already includes Quick Sync, so you don't need to install anything else for it. With this encoder, discripper asks HandBrake to keep decoding, scaling and encoding all on the GPU. If HandBrake can't decode on the GPU, the encode runs again with software decoding, and the failed try's log is kept next to the encode as `<name>.qsv-decoding.log`.
 
 1. Install [MakeMKV](https://www.makemkv.com/download/). discripper finds `makemkvcon64.exe` in `C:\Program Files (x86)\MakeMKV\`, so you don't need to add it to `PATH`.
 2. Download HandBrakeCLI from [HandBrake's downloads](https://handbrake.fr/downloads2.php), under "Command Line Version". It's a zip file, separate from the HandBrake app. Unzip it to a folder such as `C:\Tools\HandBrakeCLI` and add that folder to your user `PATH`: Settings → System → About → Advanced system settings → Environment Variables. Then open a new terminal.
