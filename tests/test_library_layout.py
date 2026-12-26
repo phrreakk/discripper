@@ -67,7 +67,7 @@ class TvLayoutTest(unittest.TestCase):
 class FormatTest(unittest.TestCase):
     def test_all_is_not_a_single_format(self):
         with self.assertRaises(ValueError):
-            path_for(MOVIE, "all")
+            path_for(MOVIE, "all")  # pyright: ignore[reportArgumentType]
 
 
 if __name__ == "__main__":

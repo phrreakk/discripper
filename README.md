@@ -47,7 +47,8 @@ uv run discripper.py -t "Pacific Rim" ~/Videos/rips
 Run the checks that CI runs:
 
 ```
-uv run pylint discripper.py media_lookup.py library_layout.py disc.py encoder.py tool_run.py
+uv run pylint discripper.py media_lookup.py library_layout.py disc.py encoder.py tool_run.py episode_pairing.py
+uv run pyright
 uv run python -m unittest discover -s tests -t .
 ```
 

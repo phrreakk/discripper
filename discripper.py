@@ -19,10 +19,10 @@ from tool_run import tool
 
 
 # The Formats each --format choice encodes, in order.
-FORMATS = {"4k": ["4k"], "1080p": ["1080p"], "all": ["4k", "1080p"]}
+FORMATS: dict[str, list[Format]] = {"4k": ["4k"], "1080p": ["1080p"], "all": ["4k", "1080p"]}
 
 
-def tmdbKey(envFile=".env"):
+def tmdbKey(envFile: str | Path = ".env"):
     """The TMDB API key from envFile; exits with how to set it if it's missing or blank."""
     key = dotenv_values(envFile).get("TMDB_API_KEY")
     if not key:
@@ -436,6 +436,7 @@ def planRip(args, lookup, disc):
     chosen = chooseDiscTitles(args.media, titles)
     planned = [PlannedTitle(title) for title in chosen]
     if args.media == "tv":
+        assert season is not None  # chooseMedia always picks a Season for TV
         try:
             pairings = pairEpisodes(chosen, media, season.number, lookup, library,
                                     FORMATS[args.format])

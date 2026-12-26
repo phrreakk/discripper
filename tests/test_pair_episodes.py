@@ -128,7 +128,7 @@ class PairEpisodesTest(unittest.TestCase):
                                                MediaLookup(self.tmdb), self.library,
                                                ["4k", "1080p"])
 
-        self.assertEqual([p.episode.number for p in pairings], [1, 2, 3])
+        self.assertEqual([p.episode and p.episode.number for p in pairings], [1, 2, 3])
         prompts = [call.args[0] for call in typed.call_args_list]
         self.assertIn("S01E02, S01E03", prompts[2])
         self.assertEqual(prompts[3], prompts[0])
