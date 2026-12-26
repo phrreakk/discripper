@@ -449,23 +449,39 @@ def planRip(args, lookup, disc):
 
 
 def runRip(plan, disc, encoder):
-    """Rip each Disc title in plan, then encode each Rip at each Format. Exits if a step fails."""
+    """Rip every Disc title in plan, then encode each Rip at each Format, in plan order.
+
+    Exits at the first failed Rip. A failed Encode doesn't stop the others: every
+    failure is reported once the Encodes are done, then the run exits.
+    """
+    rips = []
     for planned in plan.titles:
         try:
             print(f"Ripping {_describe(planned)}...Please wait...")
             rip = disc.rip(planned.title, plan.folder)
-            print(f"Rip completed: {rip}")
-            for encoded in encodeFullMkv(encoder, rip, plan.media, plan.library, planned.season,
-                                         planned.episode, plan.formats):
-                print(f"Encode completed: {encoded}")
         except RipFailed as err:
             print("Disc did not complete.")
             print(f"Please review {err.log} for additional details.")
             sys.exit(1)
-        except EncodeFailed as err:
-            print("Encode did not complete.")
+        print(f"Rip completed: {rip}")
+        rips.append((planned, rip))
+    print("Every Disc title is ripped. You can eject the disc.")
+    failed = []
+    for planned, rip in rips:
+        for format in plan.formats:
+            try:
+                for encoded in encodeFullMkv(encoder, rip, plan.media, plan.library, planned.season,
+                                             planned.episode, [format]):
+                    print(f"Encode completed: {encoded}")
+            except EncodeFailed as err:
+                print(f"Encode did not complete: {err.output}")
+                failed.append(err)
+    if failed:
+        print(f"{len(failed)} Encode{'' if len(failed) == 1 else 's'} did not complete. "
+              f"The Rips are kept in {plan.folder}.")
+        for err in failed:
             print(f"Please review {err.log} for additional details.")
-            sys.exit(1)
+        sys.exit(1)
 
 
 def _describe(planned):

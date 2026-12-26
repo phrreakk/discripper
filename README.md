@@ -132,6 +132,8 @@ For TV, you pick the Season by its number (`0` for Specials), then the Disc titl
 
 The table flags a Disc title whose length is more than 5 minutes off the Episode's TMDB runtime, an Episode that is already encoded, and a title past the end of the Season ("no episode"), which isn't ripped. If you accept pairings that would overwrite Encodes at the Formats you're ripping, discripper asks once before replacing them. Two Disc titles can't share an Episode: the table flags them, and Enter asks you to change one first.
 
+discripper rips every Disc title in the Rip plan first, then encodes the Rips in plan order. Once the last Rip is done it tells you that you can eject the disc, so you can put in the next disc of a Season while the Encodes run. If an Encode fails, the other Encodes still run. At the end discripper lists the log of each failed Encode and exits with an error. A failed Rip stops the run straight away.
+
 TITLE can be a partial title search or the full title.  Sometimes it is better to use less characters and let the search function work for you.
 
 YEAR is the release year of the media.  This is optional.
