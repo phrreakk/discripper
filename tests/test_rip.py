@@ -100,6 +100,39 @@ class RunRipTest(unittest.TestCase):
         self.assertIn("S01E05 - 1080p.mkv", out.getvalue())
         self.assertIn("S01E06 - 1080p.mkv", out.getvalue())
 
+    def test_every_title_is_ripped_before_any_rip_is_encoded(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        steps = []
+
+        def makemkv(args):
+            steps.append(f"rip {args[-2]}")
+            return makemkv_that_copies(args)
+
+        def handbrake(args):
+            steps.append(f"encode {Path(args[args.index('-i') + 1]).name}")
+            return handbrake_that_finishes(args)
+
+        with redirect_stdout(io.StringIO()):
+            discripper.runRip(plan(SHOW, folder, [planned(2, 1, 5), planned(3, 1, 6)], 1, ["1080p"]),
+                              Disc(FakeTool(makemkv)), Encoder(FakeTool(handbrake), "x265_10bit"))
+
+        self.assertEqual(steps, ["rip 2", "rip 3", "encode title_t02.mkv", "encode title_t03.mkv"])
+
+    def test_the_disc_can_be_ejected_once_the_last_rip_is_done(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        out = io.StringIO()
+
+        with redirect_stdout(out):
+            discripper.runRip(plan(SHOW, folder, [planned(2, 1, 5), planned(3, 1, 6)], 1, ["1080p"]),
+                              Disc(FakeTool(makemkv_that_copies)),
+                              Encoder(FakeTool(handbrake_that_finishes), "x265_10bit"))
+
+        lines = out.getvalue().splitlines()
+        eject = lines.index("Every Disc title is ripped. You can eject the disc.")
+        self.assertTrue(lines[eject - 1].startswith("Rip completed:"))
+        self.assertTrue(lines[eject - 1].endswith("title_t03.mkv"))
+        self.assertTrue(lines[eject + 1].startswith("Encoding"))
+
     def test_each_rip_is_announced_before_it_starts(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         out = io.StringIO()
@@ -163,6 +196,30 @@ class RunRipTest(unittest.TestCase):
         showFolder = show / "DreamWorks_Dragons (2012) [tmdbid-44305]"
         self.assertTrue((showFolder / "Season 00" / "DreamWorks_Dragons S00E01 - 2160p.mkv").is_file())
         self.assertTrue((showFolder / "Season 01" / "DreamWorks_Dragons S01E01 - 2160p.mkv").is_file())
+
+    def test_a_failed_encode_lets_the_other_encodes_finish_then_exits_naming_its_log(self):
+        show = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        out = io.StringIO()
+
+        def handbrake(args):
+            if args[args.index("-o") + 1].endswith("S01E05 - 2160p.mkv"):
+                return "Encode failed\n"
+            return handbrake_that_finishes(args)
+
+        with redirect_stdout(out), self.assertRaises(SystemExit) as exit:
+            discripper.runRip(plan(SHOW, show / "D1", [planned(2, 1, 5), planned(3, 1, 6)], 1,
+                                   ["4k", "1080p"], library=show),
+                              Disc(FakeTool(makemkv_that_copies)),
+                              Encoder(FakeTool(handbrake), "x265_10bit"))
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(sorted(path.name for path in (show / SEASON_FOLDER).glob("*.mkv")),
+                         ["DreamWorks_Dragons S01E05 - 1080p.mkv",
+                          "DreamWorks_Dragons S01E06 - 1080p.mkv",
+                          "DreamWorks_Dragons S01E06 - 2160p.mkv"])
+        report = out.getvalue().split("Encode completed")[-1]
+        self.assertIn("1 Encode did not complete.", report)
+        self.assertIn("DreamWorks_Dragons S01E05 - 2160p.log", report)
 
     def test_a_failed_rip_exits_and_points_at_its_log(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
