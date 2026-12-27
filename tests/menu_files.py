@@ -133,6 +133,38 @@ def playlist_table(name, entries, language_class_name, tag="feature", decoy="bg"
     return built.bytes()
 
 
+def playlist_records(name, entries, language_class_name, decoy="ca"):
+    """A class whose initializer lists playlists as Toy Story 4's menu does, with no tag word.
+
+    entries are (playlist, kind, language field): each record is the playlist
+    number, a small number for its kind (1 is the movie there), a field of decoy,
+    a long, then the language.
+    """
+    built = ClassFile(name)
+    init = built.method_ref("am", "<init>", "(IBLca;JL%s;)V" % language_class_name)
+    code = b""
+    for playlist, kind, field in entries:
+        code += (new(built.cls("am")) + sipush(playlist) + bytes([0x03 + kind])
+                 + getstatic(built.field(decoy, "a", f"L{decoy};")) + b"\x09"  # lconst_0
+                 + getstatic(built.field(language_class_name, field, f"L{language_class_name};"))
+                 + invokespecial(init) + POP)
+    built.static_init(code)
+    return built.bytes()
+
+
+def stream_records(name, entries, language_class_name):
+    """A class listing audio streams as (stream number, language field), as Toy Story 4's menu does."""
+    built = ClassFile(name)
+    init = built.method_ref("kc", "<init>", "(IL%s;)V" % language_class_name)
+    code = b""
+    for stream, field in entries:
+        code += (new(built.cls("kc")) + bytes([0x03 + stream])
+                 + getstatic(built.field(language_class_name, field, f"L{language_class_name};"))
+                 + invokespecial(init) + POP)
+    built.static_init(code)
+    return built.bytes()
+
+
 def jar(classes):
     """A jar (zip) holding classes: {"az.class": bytes}."""
     out = io.BytesIO()
@@ -142,12 +174,15 @@ def jar(classes):
     return out.getvalue()
 
 
-def write_disc(root: Path, index=None, jars=None):
-    """Writes BDMV/index.bdmv and BDMV/JAR/<name> files under root; returns root.
+def write_disc(root: Path, index=None, jars=None, playlists=()):
+    """Writes BDMV/index.bdmv, BDMV/JAR/<name> and empty BDMV/PLAYLIST files under root; returns root.
 
-    A name may hold folders, as in "00001/Playlist.prp".
+    A name may hold folders, as in "00001/Playlist.prp". playlists are numbers, such as 800.
     """
     (root / "BDMV" / "JAR").mkdir(parents=True)
+    (root / "BDMV" / "PLAYLIST").mkdir()
+    for playlist in playlists:
+        (root / "BDMV" / "PLAYLIST" / f"{playlist:05d}.mpls").write_bytes(b"")
     (root / "BDMV" / "index.bdmv").write_bytes(index_bdmv() if index is None else index)
     for name, data in (jars or {}).items():
         path = root / "BDMV" / "JAR" / name

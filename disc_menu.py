@@ -12,7 +12,9 @@ aren't encrypted.
 The disc has to be mounted (the OS does it on its own on most desktops); see
 find_disc_root. The class names in the menu's Java files are scrambled, so the
 Java table is found by its shape: a playlist number, the word "feature", then a
-value from a class that holds the names of languages. In Playlist.prp each
+value from a class that holds the names of languages. Some menus (Toy Story 4)
+have no "feature" word: each playlist's record is just its number, then a
+few values, then its language. In Playlist.prp each
 copy's name ends in its language: FEATURE_ENG, FEATURE_FRC.
 """
 
@@ -53,6 +55,11 @@ _OLD_CODES = {"fre": "fra", "ger": "deu", "dut": "nld", "chi": "zho", "cze": "ce
 _FEATURE = "feature"
 # A language class is one that names at least this many of LANGUAGE_CODES.
 _MIN_LANGUAGES = 3
+# In a table with no tag word, a playlist number is at least this; smaller
+# numbers there are stream numbers and kinds.
+_MIN_RECORD_PLAYLIST = 100
+# How far after the playlist number such a record's language may be.
+_RECORD_SPAN = 6
 
 # The endings Disney's menu files give a playlist's name (FEATURE_FRC), and their
 # languages. Any ISO 639-2 code works as an ending too.
@@ -125,7 +132,11 @@ def feature_languages(root: Path) -> dict[str, str]:
             found.update(_listed_languages(listing.read_text(encoding="latin-1")))
         except OSError:
             continue
-    found.update(_languages(classes))
+    try:
+        playlists = {path.name.lower() for path in (root / "BDMV" / "PLAYLIST").glob("*.mpls")}
+    except OSError:
+        playlists = set()
+    found.update(_languages(classes, playlists))
     return found
 
 
@@ -209,8 +220,11 @@ def _classes_in_jar(data: bytes) -> list["_ClassFile"]:
     return classes
 
 
-def _languages(classes: list["_ClassFile"]) -> dict[str, str]:
-    """The playlist table's languages, from the language class and the table among classes."""
+def _languages(classes: list["_ClassFile"], playlists: set[str]) -> dict[str, str]:
+    """The playlist table's languages, from the language class and the table among classes.
+
+    playlists names the disc's playlist files, such as "00800.mpls".
+    """
     languages = {}
     for parsed in classes:
         named = parsed.language_fields()
@@ -224,13 +238,32 @@ def _languages(classes: list["_ClassFile"]) -> dict[str, str]:
             language = next((languages[field] for field in fields if field in languages), None)
             if language is not None:
                 found[f"{playlist:05d}.mpls"] = language
-    return found
+    return found or _record_languages(classes, languages, playlists)
+
+
+def _record_languages(classes, languages, playlists):
+    """The languages of a table with no tag word (Toy Story 4): a playlist number, then a language.
+
+    Only numbers in playlists (the disc's own) count, as other tables in the
+    menu hold numbers too. A playlist two records give different languages is
+    left out.
+    """
+    seen = {}
+    for parsed in classes:
+        for playlist, fields in parsed.records():
+            named = {languages[field] for field in fields if field in languages}
+            if len(named) == 1:
+                name = f"{playlist:05d}.mpls"
+                if name in playlists:
+                    seen.setdefault(name, set()).update(named)
+    return {playlist: named.pop() for playlist, named in seen.items() if len(named) == 1}
 
 
 # Opcodes the table search reads, and how many bytes of operands the others take.
 _ICONST = range(0x02, 0x09)  # iconst_m1 .. iconst_5
 _BIPUSH, _SIPUSH, _LDC, _LDC_W = 0x10, 0x11, 0x12, 0x13
 _GETSTATIC, _PUTSTATIC = 0xb2, 0xb3
+_INVOKES = range(0xb6, 0xbb)  # invokevirtual .. invokedynamic
 _OPERANDS = {0x10: 1, 0x11: 2, 0x12: 1, 0x13: 2, 0x14: 2, 0x15: 1, 0x16: 1, 0x17: 1, 0x18: 1,
              0x19: 1, 0x36: 1, 0x37: 1, 0x38: 1, 0x39: 1, 0x3a: 1, 0x84: 2, 0xa9: 1, 0xb2: 2,
              0xb3: 2, 0xb4: 2, 0xb5: 2, 0xb6: 2, 0xb7: 2, 0xb8: 2, 0xb9: 4, 0xba: 4, 0xbb: 2,
@@ -278,6 +311,32 @@ class _ClassFile:
                                  if value is not None), None)
                 fields = [a for o, a in code[index + 1:index + 10] if o == _GETSTATIC and a]
                 if playlist is not None and fields:
+                    found.append((playlist, fields))
+        return found
+
+    def records(self) -> list[tuple[int, list[tuple[str, str]]]]:
+        """(playlist, static fields read next) for each playlist number this class's code pushes.
+
+        The fields are those read before the next call or playlist number. An
+        entry with text in it (a tag word) is not a record.
+        """
+        found = []
+        for code in self.methods.values():
+            for index, (op, arg) in enumerate(code):
+                playlist = _int_pushed(op, arg)
+                if playlist is None or playlist < _MIN_RECORD_PLAYLIST:
+                    continue
+                fields = []
+                for later_op, later_arg in code[index + 1:index + 1 + _RECORD_SPAN]:
+                    pushed = _int_pushed(later_op, later_arg)
+                    if later_op in _INVOKES or (pushed is not None and pushed >= _MIN_RECORD_PLAYLIST):
+                        break
+                    if later_op in (_LDC, _LDC_W) and isinstance(later_arg, str):
+                        fields = []  # a tagged entry, as in Toy Story's table: not a bare record
+                        break
+                    if later_op == _GETSTATIC and later_arg:
+                        fields.append(later_arg)
+                if fields:
                     found.append((playlist, fields))
         return found
 
