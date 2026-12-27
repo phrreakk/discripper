@@ -134,6 +134,11 @@ def segments_differing(a: DiscTitle, b: DiscTitle) -> int:
     return max(len(first - second), len(second - first))
 
 
+def shares_segments(a: DiscTitle, b: DiscTitle) -> bool:
+    """Whether the two titles play at least one segment in common."""
+    return bool(_segment_set(a.segments) & _segment_set(b.segments))
+
+
 def _segment_set(segments: str) -> set[int]:
     """The segments in a makemkvcon segment map such as "1-4,9"."""
     found: set[int] = set()

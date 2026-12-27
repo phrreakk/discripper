@@ -26,6 +26,14 @@ _Avoid_: media info, search (when lookup by id is meant too)
 A numbered title that makemkvcon reports on the disc in the drive; one disc holds several.
 _Avoid_: title (on its own), track
 
+**Copy**:
+One of several Disc titles that play the same movie in different languages. Copies share most of their segments and differ in the localized title card and credits, so their lengths and sizes are nearly the same.
+_Avoid_: version, language version
+
+**Disc menu**:
+The program on the disc a player runs to show menus and choose what to play. On Java (BD-J) discs it can tag each Copy with its language.
+_Avoid_: navigation, BD-J (on its own)
+
 **Disc label**:
 The volume label of the disc in the drive, which tells the discs of a box set apart; some discs have none. It is not the disc's display name, which can be the Media's Name on every disc of a set.
 _Avoid_: disc name, display name, volume name

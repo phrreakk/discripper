@@ -67,7 +67,7 @@ Names lose the characters Windows forbids in file names (`: ? " < > | * \ /`) on
 Run the checks that CI runs:
 
 ```
-uv run pylint discripper.py media_lookup.py library_layout.py disc.py encoder.py tool_run.py episode_pairing.py
+uv run pylint discripper.py media_lookup.py library_layout.py disc.py encoder.py tool_run.py episode_pairing.py disc_menu.py
 uv run pyright
 uv run python -m unittest discover -s tests -t .
 ```
@@ -113,7 +113,7 @@ The notes group merged PRs by label (see `.github/release.yml`): `enhancement` u
 usage: discripper [-h] [-t TITLE] [-y YEAR] [-f {4k,1080p,all}]
                   [-m {movie,tv}]
                   [--encoder {qsv_h265_10bit,nvenc_h265_10bit,x265_10bit}]
-                  [--tmdbid TMDBID]
+                  [--tmdbid TMDBID] [-l LANGUAGE]
                   FOLDER
 
 This program is a wrapper around makemkvcon and Handbrake while also receiving
@@ -134,6 +134,11 @@ options:
                         HandBrake video encoder for every encode (default:
                         qsv_h265_10bit).
   --tmdbid TMDBID       The Movie DB ID of the media
+  -l, --language LANGUAGE
+                        Language of the copy of the movie to suggest, when the
+                        disc's menu names each copy's language: an ISO 639-2
+                        code such as eng, fra or spa, or a name such as French
+                        (default: eng).
 ```
 
 The only required argument is the root directory to store all folders/files.  The directory structure would look like this if your FOLDER is /home/kevin:
@@ -144,6 +149,10 @@ The only required argument is the root directory to store all folders/files.  Th
     * /SHOW TITLE
         * /DISC LABEL (The Rips from one disc, named after its Disc label; "Disc N" if the disc has no label, and discripper asks for N)
         * /SHOW TITLE (YEAR) [tmdbid-ID]/Season 01 (The Encodes of every disc of the season, one per episode and format)
+
+For a movie, you pick one Disc title from the table. Many Blu-rays hold several copies of the movie, one per language. They play the same video with a localized title card and credits, so they're nearly the same length and size, and makemkvcon can't tell them apart: it tags every copy with the same languages. The disc's own menu program knows, because a player uses it to choose the copy that matches its language setting. On discs whose menus are written in Java, such as Disney's, discripper reads the menu's table of copies from the disc's `BDMV/JAR` files. That takes a few seconds and needs neither Java nor decryption. The table then gets a Language column, the copy in `--language` (English by default) is marked with `<--`, and pressing Enter rips it. You can still type any other title. On Toy Story, title 9 (00150) is English, title 17 (00337) Canadian French and title 18 (00338) Latin Spanish.
+
+The disc has to be mounted to read its menu. Most desktops do that when a disc goes in. On Linux, if it isn't mounted, discripper mounts it with `gio`. When a disc's menu has no such table, the table instead shows how many segments each copy differs from the others in, and you have to check the title card yourself.
 
 For TV, you pick the Season by its number (`0` for Specials), then the Disc titles to rip as a list such as `1-4,6`. discripper then pairs them with the Season's Episodes in order, starting at the first Episode that has no Encode yet, and shows a table you can change before anything is ripped:
 
