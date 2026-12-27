@@ -79,6 +79,63 @@ class FeatureLanguagesTest(unittest.TestCase):
         self.assertEqual(disc_menu.feature_languages(self.folder), {})
 
 
+# Lines from Toy Story 3's BDMV/JAR/00001/Playlist.prp: its menu lists the
+# copies in a text file instead of a Java class.
+TOY_STORY_3 = b"""##Playlist Datas
+Playlists = 57
+Playlist.0 = DisneyIs 11 startup true 0 2 1
+Playlist.1 = StayTuned_EN 60 startup true 0 2 1
+Playlist.7 = FEATURE_ENG 800 feature true 0 0 0
+Playlist.12 = Max51Still_ENG 300 maximizerStillCard true 0 2 1
+Playlist.20 = FEATURE_FRC 801 feature true 52 0 0
+Playlist.21 = FEATURE_LAS 802 feature true 49 0 0
+Playlist.24 = EngWarning 57 warning true 0 2 1
+SneakPeeks.52 = SP_TS4_A_FRC SP_TS4_B_FRC
+"""
+
+
+class MenuPropertiesTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def languages(self, files, index=None):
+        return disc_menu.feature_languages(write_disc(self.folder / "disc", index, files))
+
+    def test_each_copy_of_the_movie_gets_the_language_its_name_ends_in(self):
+        got = self.languages({"00001/Playlist.prp": TOY_STORY_3})
+
+        self.assertEqual(got, {"00800.mpls": "English", "00801.mpls": "Canadian French",
+                               "00802.mpls": "Latin Spanish"})
+
+    def test_an_iso_code_ending_names_its_language(self):
+        got = self.languages({"00001/Playlist.prp": b"Playlist.3 = FEATURE_deu 803 feature true 7 0 0"})
+
+        self.assertEqual(got, {"00803.mpls": "German"})
+
+    def test_a_copy_whose_name_ends_in_no_known_language_is_left_out(self):
+        got = self.languages({"00001/Playlist.prp": b"Playlist.7 = FEATURE 800 feature true 0 0 0\n"
+                                                    b"Playlist.8 = FEATURE_XYZ 801 feature true 1 0 0"})
+
+        self.assertEqual(got, {})
+
+    def test_lines_that_are_not_playlists_or_are_cut_short_are_skipped(self):
+        got = self.languages({"00001/Playlist.prp": b"# FEATURE_FRC 801 feature\nPlaylist.2 = broken\n"
+                                                    b"Playlist.3 = FEATURE_ENG x feature\n" + TOY_STORY_3})
+
+        self.assertEqual(len(got), 3)
+
+    def test_a_disc_whose_menus_are_not_java_is_not_read(self):
+        index = index_bdmv(first_play=HDMV, top_menu=HDMV, titles=(HDMV,))
+
+        self.assertEqual(self.languages({"00001/Playlist.prp": TOY_STORY_3}, index), {})
+
+    def test_the_java_table_and_the_menu_file_are_both_read(self):
+        got = self.languages({"00000.jar": jar({"az.class": LANGUAGE_CLASS, "aw.class": TABLE}),
+                              "00001/Playlist.prp": TOY_STORY_3})
+
+        self.assertEqual(len(got), 6)
+
+
 class LanguageCodeTest(unittest.TestCase):
     def test_codes_names_and_old_codes_all_become_iso_639_2(self):
         self.assertEqual(disc_menu.language_code("eng"), "eng")

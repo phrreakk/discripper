@@ -4,14 +4,16 @@ A Blu-ray's menus are a program the player runs. On discs whose menus are
 written in Java (BD-J), such as Disney's, that program carries a table of the
 disc's playlists, and it tags each copy of the movie ("feature") with the
 language it's in: on Toy Story, 00150 is English, 00337 Canadian French and
-00338 Latin Spanish. This module reads that table from the menu's Java files
-without running them, so it needs no Java and decrypts nothing: the menu files
+00338 Latin Spanish. Some discs (Toy Story 3) list the copies in a text
+file beside the Java files instead, Playlist.prp. This module reads either
+from the menu's files without running them, so it needs no Java and decrypts nothing: the menu files
 aren't encrypted.
 
 The disc has to be mounted (the OS does it on its own on most desktops); see
 find_disc_root. The class names in the menu's Java files are scrambled, so the
-table is found by its shape: a playlist number, the word "feature", then a
-value from a class that holds the names of languages.
+Java table is found by its shape: a playlist number, the word "feature", then a
+value from a class that holds the names of languages. In Playlist.prp each
+copy's name ends in its language: FEATURE_ENG, FEATURE_FRC.
 """
 
 import io
@@ -52,6 +54,14 @@ _FEATURE = "feature"
 # A language class is one that names at least this many of LANGUAGE_CODES.
 _MIN_LANGUAGES = 3
 
+# The endings Disney's menu files give a playlist's name (FEATURE_FRC), and their
+# languages. Any ISO 639-2 code works as an ending too.
+_NAME_ENDINGS = {
+    "EN": "English", "ENG": "English", "FR": "French", "FRE": "French", "FRA": "French",
+    "FRC": "Canadian French", "FRP": "Parisian French", "ES": "Spanish", "SPA": "Spanish",
+    "LAS": "Latin Spanish", "CAS": "Castilian Spanish",
+}
+
 
 def language_code(language: str) -> str | None:
     """The ISO 639-2 code for a code or name such as "eng", "fre" or "French"; None if unknown."""
@@ -90,13 +100,17 @@ def feature_languages(root: Path) -> dict[str, str]:
     """The language each copy of the movie is in, by playlist, as the disc's Java menu tags it.
 
     root is the folder holding BDMV. Returns e.g. {"00150.mpls": "English"}; empty
-    when the disc's menus aren't Java or no table is found. Files the disc
-    won't give up (some discs hide decoys behind read errors) are skipped.
+    when the disc's menus aren't Java or no table is found. The table is either
+    in the menu's Java classes (Toy Story) or in a text file beside them,
+    Playlist.prp (Toy Story 3). Files the disc won't give up (some discs hide
+    decoys behind read errors) are skipped.
     """
     if not uses_java(root):
         return {}
+    folder = root / "BDMV" / "JAR"
     try:
-        jars = sorted((root / "BDMV" / "JAR").glob("*.jar"))
+        jars = sorted(folder.glob("*.jar"))
+        listings = sorted(folder.glob("*/Playlist.prp"))
     except OSError:
         return {}
     classes = []
@@ -105,7 +119,14 @@ def feature_languages(root: Path) -> dict[str, str]:
             classes += _classes_in_jar(jar.read_bytes())
         except (OSError, zipfile.BadZipFile):
             continue
-    return _languages(classes)
+    found = {}
+    for listing in listings:
+        try:
+            found.update(_listed_languages(listing.read_text(encoding="latin-1")))
+        except OSError:
+            continue
+    found.update(_languages(classes))
+    return found
 
 
 def find_disc_root(label: str | None, mount=True) -> Path | None:
@@ -148,6 +169,32 @@ def _mounted_roots() -> list[Path]:
         except OSError:
             continue
     return found
+
+
+def _listed_languages(text: str) -> dict[str, str]:
+    """The copies of the movie in a Playlist.prp, by the language their names end in.
+
+    Its lines read "Playlist.7 = FEATURE_ENG 800 feature true 0 0 0": a name,
+    the playlist number, then the tag.
+    """
+    found = {}
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        fields = value.split()
+        if (not key.strip().startswith("Playlist.") or len(fields) < 3
+                or fields[2] != _FEATURE or not fields[1].isdigit()):
+            continue
+        ending = fields[0].rpartition("_")[2] if "_" in fields[0] else ""
+        language = _NAME_ENDINGS.get(ending.upper()) or _language_name(ending)
+        if language:
+            found[f"{int(fields[1]):05d}.mpls"] = language
+    return found
+
+
+def _language_name(code: str) -> str | None:
+    """The first of LANGUAGE_CODES' names for an ISO 639-2 code, or None."""
+    iso = language_code(code) if len(code) == 3 else None
+    return next((name for name, named in LANGUAGE_CODES.items() if named == iso), None)
 
 
 def _classes_in_jar(data: bytes) -> list["_ClassFile"]:
