@@ -143,9 +143,14 @@ def jar(classes):
 
 
 def write_disc(root: Path, index=None, jars=None):
-    """Writes BDMV/index.bdmv and BDMV/JAR/<name> files under root; returns root."""
+    """Writes BDMV/index.bdmv and BDMV/JAR/<name> files under root; returns root.
+
+    A name may hold folders, as in "00001/Playlist.prp".
+    """
     (root / "BDMV" / "JAR").mkdir(parents=True)
     (root / "BDMV" / "index.bdmv").write_bytes(index_bdmv() if index is None else index)
     for name, data in (jars or {}).items():
-        (root / "BDMV" / "JAR" / name).write_bytes(data)
+        path = root / "BDMV" / "JAR" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     return root
