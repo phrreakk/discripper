@@ -12,7 +12,8 @@ from dotenv import dotenv_values
 from prettytable import PrettyTable
 import library_layout
 from library_layout import Format
-from disc import Disc, DiscTitle, RipFailed, segments_differing
+import disc_menu
+from disc import Disc, DiscTitle, RipFailed, segments_differing, shares_segments
 import episode_pairing
 from encoder import ENCODERS, EncodeFailed, Encoder
 from media_lookup import LookupFailed, Media, MediaLookup, NoResults, TooManyResults, tmdb_fetch
@@ -58,15 +59,39 @@ def getRequirements():
     return paths
 
 
-def showDiscTitles(titles):
+def showDiscTitles(titles, languages=None, marked=None):
+    """Show titles as a table.
+
+    languages maps a playlist to the language the disc's menu tags it with (see
+    disc_menu.feature_languages). When there are any, a Language column takes the
+    place of "Segments differ from", which only hints at which copies are which
+    language; the title marked (the one in the language asked for) gets an arrow.
+    """
     table = PrettyTable()
-    table.field_names = ["Title", "Duration", "Chapters", "Size", "Playlist",
-                         "Segments differ from", "File"]
+    if languages:
+        table.field_names = ["Title", "Duration", "Chapters", "Size", "Playlist", "Language", "File"]
+    else:
+        table.field_names = ["Title", "Duration", "Chapters", "Size", "Playlist",
+                             "Segments differ from", "File"]
     table.align = "l"
     for title in titles:
+        if languages:
+            language = titleLanguage(title, languages)
+            middle = f"{language} <--" if marked is not None and title.number == marked.number else language
+        else:
+            middle = copyDifferences(title, titles)
         table.add_row([title.number, title.duration, title.chapters, title.size, playlistCell(title),
-                       sameLengthDifferences(title, titles), title.file_name])
+                       middle, title.file_name])
     print(table)
+
+
+def titleLanguage(title, languages):
+    """The language the disc's menu tags title with, by its playlist or one makemkvcon skipped as
+    equal to it; "" if it tags neither."""
+    for playlist in (title.playlist, *title.duplicates):
+        if playlist in languages:
+            return languages[playlist]
+    return ""
 
 
 def playlistCell(title):
@@ -76,20 +101,41 @@ def playlistCell(title):
     return f"{title.playlist} (+{', '.join(Path(name).stem for name in title.duplicates)})"
 
 
-def sameLengthDifferences(title, titles):
-    """How many segments title differs by from each other title of its length, e.g. "title 3 in 2"."""
-    others = [other for other in titles
-              if other.number != title.number and other.duration == title.duration
-              and other.segments and title.segments]
+# Copies of one movie can differ in length by their localized title card and
+# credits: on Toy Story the English copy is 23 seconds shorter than the others.
+COPY_LENGTH_SLACK = 60
+# ... and in size by about as little, as a share of the size.
+COPY_SIZE_SLACK = 0.02
+
+
+def isCopyOf(title, other):
+    """Whether other looks like another copy of title: nearly its length and size, sharing segments."""
+    if other.number == title.number or not (title.segments and other.segments):
+        return False
+    if abs(_seconds(title.duration) - _seconds(other.duration)) > COPY_LENGTH_SLACK:
+        return False
+    if title.size_bytes and other.size_bytes:
+        if abs(title.size_bytes - other.size_bytes) > COPY_SIZE_SLACK * max(title.size_bytes, other.size_bytes):
+            return False
+    return shares_segments(title, other)
+
+
+def copyDifferences(title, titles):
+    """How many segments title differs by from each other copy of it (see isCopyOf), e.g. "title 3 in 2"."""
     return ", ".join(f"title {other.number} in {segments_differing(title, other)}"
-                     for other in others)
+                     for other in titles if isCopyOf(title, other))
 
 
-def askDiscTitle(prompt, titles):
-    """Ask until the number of one of titles is typed; return that Disc title."""
+def askDiscTitle(prompt, titles, default=None):
+    """Ask until the number of one of titles is typed; return that Disc title.
+
+    With a default, typing nothing picks it.
+    """
     byNumber = {str(title.number): title for title in titles}
     while True:
         chosen = input(prompt).strip()
+        if not chosen and default is not None:
+            return default
         if chosen in byNumber:
             return byNumber[chosen]
         print("You need to input a title number from the table: " + ", ".join(byNumber))
@@ -308,19 +354,54 @@ def parseArgs(argv):
     parser.add_argument("--encoder", default=ENCODERS[0], choices=ENCODERS,
                         help="HandBrake video encoder for every encode (default: %(default)s).")
     parser.add_argument("--tmdbid", type=int, help="The Movie DB ID of the media")
+    parser.add_argument("-l", "--language", default="eng", type=languageArg,
+                        help="Language of the copy of the movie to suggest, when the disc's menu "
+                             "names each copy's language: an ISO 639-2 code such as eng, fra or "
+                             "spa, or a name such as French (default: %(default)s).")
     parser.add_argument("FOLDER", help="Root directory for the ripped media")
     return parser.parse_args(argv)
 
-def chooseDiscTitles(kind, titles):
-    """Ask which Disc titles to rip: one for a movie, a list such as "1-4,6" for TV."""
-    showDiscTitles(titles)
-    if kind == "movie":
+def languageArg(typed):
+    """--language as an ISO 639-2 code; argparse reports a code or name it doesn't know."""
+    code = disc_menu.language_code(typed)
+    if code is None:
+        raise argparse.ArgumentTypeError(
+            f"unknown language {typed!r}: use an ISO 639-2 code such as eng, fra or spa")
+    return code
+
+
+def chooseDiscTitles(kind, titles, languages=None, language="eng"):
+    """Ask which Disc titles to rip: one for a movie, a list such as "1-4,6" for TV.
+
+    languages maps a playlist to the language the disc's menu tags that copy of
+    the movie with. For a movie, when exactly one Disc title is in language (an
+    ISO 639-2 code), it's marked and typing nothing rips it.
+    """
+    languages = languages or {}
+    if kind != "movie":
+        showDiscTitles(titles, languages)
+        return askDiscTitleList("Which titles would you like to rip, such as 1-4,6? ", titles)
+    matching = [title for title in titles
+                if disc_menu.language_code(titleLanguage(title, languages)) == language]
+    suggested = matching[0] if len(matching) == 1 else None
+    showDiscTitles(titles, languages, suggested)
+    prompt = "Which single title would you like to rip? "
+    if suggested is not None:
+        print(f"Title {suggested.number} is the {titleLanguage(suggested, languages)} copy of the movie, "
+              "as the disc's menu tags it.")
+        prompt = f"Which single title would you like to rip? [{suggested.number}] "
+    elif matching:
+        print(f"The disc's menu tags several titles as {language}: "
+              + ", ".join(str(title.number) for title in matching) + ".")
+    elif languages:
+        print(f"The disc's menu tags no copy of the movie as {language}; it has "
+              + ", ".join(sorted(set(languages.values()))) + ".")
+    else:
         print("The title with the most chapters is probably the one you want to rip. ")
-        print("Titles of the same length are often language versions of the movie. Two that")
-        print("differ in only a few segments usually differ just in the title card and credits.")
-        print("A playlist with a (+duplicate) may be the disc's default copy; on Planes it was English.")
-        return [askDiscTitle("Which single title would you like to rip? ", titles)]
-    return askDiscTitleList("Which titles would you like to rip, such as 1-4,6? ", titles)
+        print("Titles that differ in only a few segments are usually copies of the movie in")
+        print("other languages, differing just in the title card and credits. Check the title")
+        print("card before you encode: the disc doesn't say which copy is which language.")
+    return [askDiscTitle(prompt, titles, suggested)]
 
 
 def askDiscTitleList(prompt, titles):
@@ -420,8 +501,30 @@ def askDiscNumber():
         print("You need a disc number, such as 1 ")
 
 
-def planRip(args, lookup, disc):
+def noMenuLanguages(label):
+    """A menuLanguages for planRip that knows no copy's language."""
+    return {}
+
+
+def readMenuLanguages(label):
+    """The language of each copy of the movie by playlist, read from the disc's menu.
+
+    label is the Disc label, to find where the disc is mounted. Empty, after
+    saying why, when the disc isn't mounted.
+    """
+    root = disc_menu.find_disc_root(label)
+    if root is None:
+        print("The disc isn't mounted, so its menu can't say which copy of the movie is which language.")
+        return {}
+    return disc_menu.feature_languages(root)
+
+
+def planRip(args, lookup, disc, menuLanguages=noMenuLanguages):
     """Ask everything a run needs and return its RipPlan. Exits if no Disc titles are found.
+
+    For a movie, menuLanguages(Disc label) gives the language of each copy of
+    the movie by playlist (see readMenuLanguages), so the table can show it and
+    the copy in args.language can be suggested.
 
     Creates the rip folder. makemkvcon's title listing log is kept in the Media's
     folder; for TV, the Rips go in a folder for this disc inside it, named after
@@ -449,7 +552,8 @@ def planRip(args, lookup, disc):
         # Discs of one Season can share Rip file names, so each disc gets its own folder.
         folder = library / (disc.label(infoLog) or f"Disc {askDiscNumber()}")
         folder.mkdir(exist_ok=True)
-    chosen = chooseDiscTitles(args.media, titles)
+    languages = menuLanguages(disc.label(infoLog)) if args.media == "movie" else {}
+    chosen = chooseDiscTitles(args.media, titles, languages, args.language)
     planned = [PlannedTitle(title) for title in chosen]
     if args.media == "tv":
         assert season is not None  # chooseMedia always picks a Season for TV
@@ -597,7 +701,7 @@ def main():
     args = parseArgs(sys.argv[1:])
     makemkvcon, handBrake = getRequirements()
     disc = Disc(tool(makemkvcon))
-    plan = planRip(args, MediaLookup(tmdb_fetch(tmdbKey())), disc)
+    plan = planRip(args, MediaLookup(tmdb_fetch(tmdbKey())), disc, readMenuLanguages)
     print(plan.summary())
     runRip(plan, disc, Encoder(tool(handBrake), args.encoder))
 

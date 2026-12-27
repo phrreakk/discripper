@@ -31,5 +31,24 @@ class EncoderOptionTest(unittest.TestCase):
         self.assertIn("invalid choice: 'vce_h265'", err.getvalue())
 
 
+class LanguageOptionTest(unittest.TestCase):
+    def test_language_defaults_to_english(self):
+        self.assertEqual(discripper.parseArgs(["/media"]).language, "eng")
+
+    def test_language_takes_a_code_or_a_name(self):
+        for typed, code in [("spa", "spa"), ("fre", "fra"), ("French", "fra")]:
+            with self.subTest(typed=typed):
+                self.assertEqual(discripper.parseArgs(["-l", typed, "/media"]).language, code)
+
+    def test_an_unknown_language_is_refused(self):
+        err = io.StringIO()
+
+        with redirect_stderr(err), self.assertRaises(SystemExit) as exit:
+            discripper.parseArgs(["--language", "Klingon", "/media"])
+
+        self.assertEqual(exit.exception.code, 2)
+        self.assertIn("unknown language 'Klingon'", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@ from media_lookup import Media, MediaLookup  # noqa: E402
 from tests.test_choose_media import DRAGON, DRAGONS_SHOW, SEASONS  # noqa: E402
 from tests.fakes import StrictTmdb  # noqa: E402
 from tests.planes_titles import EXTRA, T02, T03, T04  # noqa: E402
+from tests import toy_story_titles as toy_story  # noqa: E402
 from tests.fakes import FakeTool, handbrake_that_finishes, handbrake_writing, makemkv_that_copies  # noqa: E402
 
 MOVIE = Media(kind="movie", tmdb_id=10191, name="How to Train Your Dragon", year="2010")
@@ -400,11 +401,13 @@ class PlanRipTest(unittest.TestCase):
         self.out = io.StringIO()
         self.enterContext(redirect_stdout(self.out))
 
-    def planRip(self, argv, typed, responses, titles=3, label=None):
+    def planRip(self, argv, typed, responses, titles=3, label=None,
+                menuLanguages=discripper.noMenuLanguages):
         args = discripper.parseArgs(argv + [self.folder])
         lookup = MediaLookup(StrictTmdb(responses))
         with mock.patch("builtins.input", side_effect=typed):
-            return discripper.planRip(args, lookup, Disc(FakeTool(makemkv_listing(titles, label))))
+            return discripper.planRip(args, lookup, Disc(FakeTool(makemkv_listing(titles, label))),
+                                      menuLanguages)
 
     def planTv(self, typed, label=None, pairing=("",)):
         """Plan a TV rip of DreamWorks Dragons Season 1 found by TMDB id, ripping titles 0 to 2.
@@ -478,6 +481,31 @@ class PlanRipTest(unittest.TestCase):
         self.assertEqual(exit.exception.code, 1)
         self.assertIn("TMDB request failed", self.out.getvalue())
 
+    def test_a_movie_asks_the_disc_menu_for_languages_by_disc_label(self):
+        asked = []
+
+        def menuLanguages(label):
+            asked.append(label)
+            return {}
+
+        self.planRip(["--tmdbid", "10191"], ["1"], {"movie/10191": DRAGON}, label="DRAGON",
+                     menuLanguages=menuLanguages)
+
+        self.assertEqual(asked, ["DRAGON"])
+
+    def test_tv_does_not_ask_the_disc_menu_for_languages(self):
+        def menuLanguages(label):
+            raise AssertionError("asked for languages")
+
+        args = discripper.parseArgs(["-m", "tv", "--tmdbid", "44305", self.folder])
+        lookup = MediaLookup(StrictTmdb({"tv/44305": DRAGONS_SHOW | {"seasons": SEASONS},
+                                         "tv/44305/season/1": EPISODES}))
+        with mock.patch("builtins.input", side_effect=["1", "0-2", ""]):
+            got = discripper.planRip(args, lookup, Disc(FakeTool(makemkv_listing(3, "D1"))),
+                                     menuLanguages)
+
+        self.assertEqual(len(got.titles), 3)
+
     def test_no_disc_titles_exits_before_asking_for_one(self):
         with self.assertRaises(SystemExit) as exit:
             self.planRip(["--tmdbid", "10191"], [], {"movie/10191": DRAGON}, titles=0)
@@ -507,6 +535,37 @@ class ShowDiscTitlesTest(unittest.TestCase):
             "title 2 in 42, title 3 in 42",
             "",
         ])
+
+    def test_a_copy_a_little_shorter_still_shows_how_much_it_differs(self):
+        rows = self.rows(toy_story.TITLES)
+
+        self.assertEqual([row["Segments differ from"] for row in rows], [
+            "",
+            "title 17 in 7, title 18 in 7",
+            "title 9 in 7, title 18 in 7",
+            "title 9 in 7, title 17 in 7",
+        ])
+
+    def test_titles_sharing_a_segment_but_far_apart_in_length_are_not_copies(self):
+        short = dataclasses.replace(toy_story.ENGLISH, number=4, duration="1:15:00")
+
+        rows = self.rows([toy_story.ENGLISH, short])
+
+        self.assertEqual([row["Segments differ from"] for row in rows], ["", ""])
+
+    def test_the_language_column_takes_the_place_of_segment_differences(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            discripper.showDiscTitles(toy_story.TITLES, toy_story.LANGUAGES, toy_story.ENGLISH)
+        lines = [line for line in out.getvalue().splitlines() if line.startswith("|")]
+        header = [cell.strip() for cell in lines[0].strip("|").split("|")]
+        rows = [dict(zip(header, (cell.strip() for cell in line.strip("|").split("|"))))
+                for line in lines[1:]]
+
+        self.assertNotIn("Segments differ from", header)
+        self.assertEqual([row["Language"] for row in rows],
+                         ["", "English <--", "Canadian French", "Latin Spanish"])
+        self.assertLess(max(len(line) for line in out.getvalue().splitlines()), 120)
 
     def test_a_skipped_duplicate_playlist_shows_next_to_its_title(self):
         english = dataclasses.replace(T03, duplicates=("00803.mpls",))
@@ -559,6 +618,56 @@ class ChooseDiscTitlesTest(unittest.TestCase):
 
     def test_anything_but_a_listed_number_is_asked_again(self):
         self.assertEqual(self.choose("movie", ["", "two", "9", "1"]), [title(1)])
+
+    def test_without_languages_the_hint_says_to_check_the_title_card(self):
+        self.choose("movie", ["1"])
+
+        self.assertIn("Check the title", self.out.getvalue())
+        self.assertNotIn("Planes", self.out.getvalue())
+
+
+class ChooseByLanguageTest(unittest.TestCase):
+    def choose(self, typed, language="eng", languages=toy_story.LANGUAGES):
+        self.out = io.StringIO()
+        with mock.patch("builtins.input", side_effect=typed) as asked, redirect_stdout(self.out):
+            chosen = discripper.chooseDiscTitles("movie", toy_story.TITLES, languages, language)
+        self.prompts = [call.args[0] for call in asked.call_args_list]
+        return chosen
+
+    def test_typing_nothing_rips_the_english_copy(self):
+        self.assertEqual(self.choose([""]), [toy_story.ENGLISH])
+        self.assertIn("Title 9 is the English copy", self.out.getvalue())
+        self.assertEqual(self.prompts, ["Which single title would you like to rip? [9] "])
+
+    def test_another_title_can_still_be_typed(self):
+        self.assertEqual(self.choose(["18"]), [toy_story.SPANISH])
+
+    def test_another_language_suggests_its_copy(self):
+        self.assertEqual(self.choose([""], language="fra"), [toy_story.FRENCH])
+        self.assertIn("Title 17 is the Canadian French copy", self.out.getvalue())
+        self.assertIn("Canadian French <--", self.out.getvalue())
+
+    def test_a_language_the_disc_lacks_suggests_nothing_and_says_what_it_has(self):
+        self.assertEqual(self.choose(["", "9"], language="deu"), [toy_story.ENGLISH])
+        self.assertIn("tags no copy of the movie as deu; it has Canadian French, English, "
+                      "Latin Spanish", self.out.getvalue())
+        self.assertNotIn("<--", self.out.getvalue())
+
+    def test_a_copy_tagged_by_a_playlist_makemkvcon_skipped_as_a_duplicate_is_found(self):
+        english = dataclasses.replace(toy_story.ENGLISH, playlist="00149.mpls",
+                                      duplicates=("00150.mpls",))
+        self.out = io.StringIO()
+        titles = [english, toy_story.FRENCH]
+        with mock.patch("builtins.input", side_effect=[""]), redirect_stdout(self.out):
+            chosen = discripper.chooseDiscTitles("movie", titles, toy_story.LANGUAGES, "eng")
+
+        self.assertEqual(chosen, [english])
+
+    def test_two_copies_in_the_language_suggest_neither(self):
+        languages = toy_story.LANGUAGES | {"00338.mpls": "English SDH"}
+
+        self.assertEqual(self.choose(["", "18"], languages=languages), [toy_story.SPANISH])
+        self.assertIn("tags several titles as eng: 9, 18", self.out.getvalue())
 
 
 

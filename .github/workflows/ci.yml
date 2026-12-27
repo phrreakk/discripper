@@ -16,6 +16,6 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pylint discripper.py media_lookup.py library_layout.py disc.py encoder.py tool_run.py episode_pairing.py
+      - run: uv run pylint discripper.py media_lookup.py library_layout.py disc.py encoder.py tool_run.py episode_pairing.py disc_menu.py
       - run: uv run pyright
       - run: uv run python -m unittest discover -s tests -t . -v
