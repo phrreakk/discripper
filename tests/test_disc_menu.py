@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import disc_menu  # noqa: E402
-from tests.menu_files import BDJ, HDMV, index_bdmv, jar, language_class, playlist_table, write_disc  # noqa: E402
+from tests.menu_files import (BDJ, HDMV, index_bdmv, jar, language_class, playlist_records,  # noqa: E402
+                              playlist_table, stream_records, write_disc)
 
 # As Toy Story's menu has them: the language class names many languages, and the
 # table tags three playlists as "feature".
@@ -22,8 +23,8 @@ class FeatureLanguagesTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def languages(self, index=None, jars=None):
-        return disc_menu.feature_languages(write_disc(self.folder / "disc", index, jars))
+    def languages(self, index=None, jars=None, playlists=(20, 754, 800, 801, 802)):
+        return disc_menu.feature_languages(write_disc(self.folder / "disc", index, jars, playlists))
 
     def test_each_copy_of_the_movie_gets_the_language_the_menu_tags_it_with(self):
         got = self.languages(jars={"00000.jar": jar({"az.class": LANGUAGE_CLASS, "aw.class": TABLE})})
@@ -70,6 +71,41 @@ class FeatureLanguagesTest(unittest.TestCase):
             "00001.jar": jar({"broken.class": b"\xca\xfe\xba\xbe\x00", "az.class": LANGUAGE_CLASS,
                               "aw.class": TABLE}),
         })
+
+        self.assertEqual(got, TOY_STORY)
+
+    def test_without_tag_words_the_playlist_records_give_the_languages(self):
+        records = playlist_records("c", [(20, 2, "a"), (800, 1, "a"), (801, 1, "aa"), (802, 1, "X"),
+                                         (754, 8, "aa")], "bo")
+        streams = stream_records("d", [(1, "a"), (5, "aa"), (6, "X")], "bo")
+
+        got = self.languages(jars={"00000.jar": jar({"bo.class": language_class("bo", {
+            "a": "English", "aa": "Canadian French", "X": "Latin Spanish"}), "c.class": records,
+            "d.class": streams})})
+
+        self.assertEqual(got, {"00800.mpls": "English", "00801.mpls": "Canadian French",
+                               "00802.mpls": "Latin Spanish", "00754.mpls": "Canadian French"})
+
+    def test_a_record_number_that_is_not_one_of_the_discs_playlists_is_left_out(self):
+        records = playlist_records("c", [(800, 1, "a"), (150, 1, "aa")], "az")
+
+        got = self.languages(jars={"00000.jar": jar({"az.class": LANGUAGE_CLASS, "c.class": records})},
+                             playlists=(800,))
+
+        self.assertEqual(got, {"00800.mpls": "English"})
+
+    def test_a_playlist_whose_records_disagree_on_its_language_is_left_out(self):
+        records = playlist_records("c", [(800, 1, "a"), (800, 1, "aa"), (801, 1, "aa")], "az")
+
+        got = self.languages(jars={"00000.jar": jar({"az.class": LANGUAGE_CLASS, "c.class": records})})
+
+        self.assertEqual(got, {"00801.mpls": "Canadian French"})
+
+    def test_tagged_features_win_over_untagged_records(self):
+        records = playlist_records("c", [(700, 3, "a")], "az")
+
+        got = self.languages(jars={"00000.jar": jar({"az.class": LANGUAGE_CLASS, "aw.class": TABLE,
+                                                     "c.class": records})})
 
         self.assertEqual(got, TOY_STORY)
 

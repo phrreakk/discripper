@@ -375,14 +375,17 @@ def chooseDiscTitles(kind, titles, languages=None, language="eng"):
 
     languages maps a playlist to the language the disc's menu tags that copy of
     the movie with. For a movie, when exactly one Disc title is in language (an
-    ISO 639-2 code), it's marked and typing nothing rips it.
+    ISO 639-2 code) and is the longest title or a copy of it, it's marked and
+    typing nothing rips it; a tagged extra isn't suggested.
     """
     languages = languages or {}
     if kind != "movie":
         showDiscTitles(titles, languages)
         return askDiscTitleList("Which titles would you like to rip, such as 1-4,6? ", titles)
+    movie = max(titles, key=lambda title: _seconds(title.duration), default=None)
     matching = [title for title in titles
-                if disc_menu.language_code(titleLanguage(title, languages)) == language]
+                if (title is movie or isCopyOf(movie, title))
+                and disc_menu.language_code(titleLanguage(title, languages)) == language]
     suggested = matching[0] if len(matching) == 1 else None
     showDiscTitles(titles, languages, suggested)
     prompt = "Which single title would you like to rip? "

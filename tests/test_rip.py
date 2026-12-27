@@ -663,6 +663,12 @@ class ChooseByLanguageTest(unittest.TestCase):
 
         self.assertEqual(chosen, [english])
 
+    def test_an_extra_the_menu_tags_in_the_language_is_not_counted(self):
+        languages = toy_story.LANGUAGES | {toy_story.EXTRA.playlist: "English"}
+
+        self.assertEqual(self.choose([""], languages=languages), [toy_story.ENGLISH])
+        self.assertIn("Title 9 is the English copy", self.out.getvalue())
+
     def test_two_copies_in_the_language_suggest_neither(self):
         languages = toy_story.LANGUAGES | {"00338.mpls": "English SDH"}
 
